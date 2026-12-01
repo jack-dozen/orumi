@@ -40,6 +40,9 @@ export type Config = {
   wallpaper_dir: string;
   wallpaper_switcher: "builtin" | "external";
   wallpaper_command: string;
+  wallpaper_transition: boolean;
+  wallpaper_transition_mode: "auto" | "contagion" | "outline";
+  wallpaper_transition_ms: number;
   last_wallpaper?: string;
   alt_tab: boolean;
   touchpad_gestures: boolean;

@@ -15,6 +15,7 @@ mod theme;
 mod wifi;
 mod winlist;
 mod wallpaper;
+mod wallpaper_fx;
 mod altswitch;
 mod tray_flyout;
 mod activities;
@@ -244,6 +245,8 @@ pub fn run() {
             wallpaper::list_wallpapers,
             wallpaper::set_wallpaper,
             wallpaper::run_wallpaper_command,
+            wallpaper::wallpaper_mask_status,
+            wallpaper::generate_wallpaper_masks,
             media::get_media,
             media::media_control,
             media::media_seek,

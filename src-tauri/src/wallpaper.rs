@@ -7,11 +7,11 @@ use std::{
     ffi::c_void,
     fs,
     hash::{Hash, Hasher},
-    io::Cursor,
+    io::{BufRead, BufReader, Cursor},
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
-    process::Command,
-    sync::atomic::{AtomicU64, Ordering},
+    process::{Command, Stdio},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
     thread,
     time::{Duration, UNIX_EPOCH},
 };
@@ -264,6 +264,44 @@ pub fn set_wallpaper(path: String, app: AppHandle) -> Result<(), String> {
     if !is_image(p) || !p.is_file() {
         return Err("Invalid wallpaper file".into());
     }
+
+    let cfg = crate::config::current(&app);
+    let last = if cfg.last_wallpaper.is_empty() {
+        None
+    } else {
+        Some(cfg.last_wallpaper.clone())
+    };
+
+    // Remember immediately so reopening the picker right away selects the new wallpaper.
+    crate::config::remember_wallpaper(&app, &path);
+
+    if cfg.wallpaper_transition {
+        let dur_ms = cfg.wallpaper_transition_ms;
+        let mode = crate::wallpaper_fx::TransitionMode::parse(&cfg.wallpaper_transition_mode);
+        let masks_dir = app.path().app_cache_dir().ok().map(|d| d.join("masks"));
+        thread::spawn(move || {
+            let target = PathBuf::from(&path);
+            match crate::wallpaper_fx::apply_with_transition(
+                &target,
+                last.as_deref(),
+                masks_dir.as_deref(),
+                mode,
+                dur_ms,
+            ) {
+                Ok(true) => {
+                    let _ = app.emit("theme-refresh", ());
+                    crate::quick::sync_windows_theme_from_wallpaper(&app);
+                    crate::trim_working_set();
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    eprintln!("[wallpaper] transition apply failed: {e}");
+                }
+            }
+        });
+        return Ok(());
+    }
+
     let mut wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
         SystemParametersInfoW(
@@ -274,9 +312,6 @@ pub fn set_wallpaper(path: String, app: AppHandle) -> Result<(), String> {
         )
         .map_err(|e| e.to_string())?;
     }
-    // Windows sometimes reports an internal copy instead of the original file: also save the path
-    // we applied so the picker can open at the correct position.
-    crate::config::remember_wallpaper(&app, &path);
 
     // Windows updates the wallpaper file asynchronously: wait before recalculating colors.
     thread::spawn(move || {
@@ -300,4 +335,200 @@ pub fn run_wallpaper_command(app: AppHandle) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+// ---------- Outline masks ----------
+
+static MASK_GEN_RUNNING: AtomicBool = AtomicBool::new(false);
+
+#[derive(Serialize)]
+pub struct MaskStatus {
+    total: usize,
+    masked: usize,
+    skipped: usize,
+    masks_dir: String,
+    running: bool,
+}
+
+fn cache_masks_dir(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_cache_dir().ok().map(|d| d.join("masks"))
+}
+
+#[tauri::command]
+pub async fn wallpaper_mask_status(app: AppHandle) -> Result<MaskStatus, String> {
+    let cfg = crate::config::current(&app);
+    let wall_dir = resolve_dir(&app, &cfg.wallpaper_dir);
+    let masks_dir = cache_masks_dir(&app);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let running = MASK_GEN_RUNNING.load(Ordering::SeqCst);
+        let masks_str = masks_dir
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let Some(wall_dir) = wall_dir else {
+            return MaskStatus {
+                total: 0,
+                masked: 0,
+                skipped: 0,
+                masks_dir: masks_str,
+                running,
+            };
+        };
+        let files = scan_files(&wall_dir).unwrap_or_default();
+        let mut skipped_set = std::collections::HashSet::new();
+        if let Some(ref md) = masks_dir {
+            if let Ok(txt) = fs::read_to_string(md.join("skipped.txt")) {
+                for line in txt.lines() {
+                    let t = line.trim().trim_start_matches('\u{feff}');
+                    if !t.is_empty() {
+                        skipped_set.insert(t.to_ascii_lowercase());
+                    }
+                }
+            }
+        }
+        let mut masked = 0usize;
+        let mut skipped = 0usize;
+        for f in &files {
+            if crate::wallpaper_fx::find_outline_masks(f, masks_dir.as_deref()).is_some() {
+                masked += 1;
+            } else if let Some(name) = f.file_name().and_then(|n| n.to_str()) {
+                if skipped_set.contains(&name.to_ascii_lowercase()) {
+                    skipped += 1;
+                }
+            }
+        }
+        MaskStatus {
+            total: files.len(),
+            masked,
+            skipped,
+            masks_dir: masks_str,
+            running,
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Generate Outline cutout masks (`<stem>-campo.png` and `<stem>-linea.png`) in the background
+/// using an isolated `uv` + `rembg` (`birefnet-general-lite`) environment.
+#[tauri::command]
+pub fn generate_wallpaper_masks(force: bool, app: AppHandle) -> Result<(), String> {
+    if MASK_GEN_RUNNING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err("Mask generation is already running".into());
+    }
+
+    let cfg = crate::config::current(&app);
+    let Some(wall_dir) = resolve_dir(&app, &cfg.wallpaper_dir) else {
+        MASK_GEN_RUNNING.store(false, Ordering::SeqCst);
+        return Err("Wallpaper folder not found".into());
+    };
+    let Some(masks_dir) = cache_masks_dir(&app) else {
+        MASK_GEN_RUNNING.store(false, Ordering::SeqCst);
+        return Err("App cache folder not found".into());
+    };
+    if let Err(e) = fs::create_dir_all(&masks_dir) {
+        MASK_GEN_RUNNING.store(false, Ordering::SeqCst);
+        return Err(format!("Cannot create masks dir: {e}"));
+    }
+
+    let script_path = masks_dir.join("update-masks.py");
+    if let Err(e) = fs::write(&script_path, crate::wallpaper_fx::UPDATE_MASKS_PY) {
+        MASK_GEN_RUNNING.store(false, Ordering::SeqCst);
+        return Err(format!("Cannot write update-masks.py: {e}"));
+    }
+
+    thread::spawn(move || {
+        struct ResetGuard;
+        impl Drop for ResetGuard {
+            fn drop(&mut self) {
+                MASK_GEN_RUNNING.store(false, Ordering::SeqCst);
+            }
+        }
+        let _reset = ResetGuard;
+
+        let ps_escape = |p: &Path| p.to_string_lossy().replace('\'', "''");
+        let force_flag = if force { "'--force'" } else { "" };
+        let ps_script = format!(
+            r#"$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$tempRoot = Join-Path $env:TEMP 'orumi-maskgen'
+$uvBin = Join-Path $tempRoot 'uvbin'
+try {{
+    New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
+    $uv = Get-Command uv -ErrorAction SilentlyContinue
+    if ($uv) {{
+        $uvExe = $uv.Source
+    }} else {{
+        $uvExe = Join-Path $uvBin 'uv.exe'
+        if (-not (Test-Path $uvExe)) {{
+            Write-Output 'Downloading portable uv...'
+            New-Item -ItemType Directory -Path $uvBin -Force | Out-Null
+            $zip = Join-Path $tempRoot 'uv.zip'
+            Invoke-WebRequest -Uri 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip' -OutFile $zip
+            Expand-Archive -Path $zip -DestinationPath $uvBin -Force
+            Remove-Item $zip -Force -ErrorAction SilentlyContinue
+            $found = Get-ChildItem $uvBin -Filter 'uv.exe' -Recurse | Select-Object -First 1
+            if (-not $found) {{ throw 'uv.exe not found in archive' }}
+            $uvExe = $found.FullName
+        }}
+    }}
+    $env:UV_CACHE_DIR = Join-Path $tempRoot 'cache'
+    Write-Output 'Preparing Python + rembg environment...'
+    $argsList = @('run', '--python', '3.12', '--with', 'rembg', '--with', 'onnxruntime', '--with', 'opencv-python-headless', '--with', 'pillow', '--with', 'numpy', '{script}', '--wallpaper-dir', '{wall}', '--masks-dir', '{masks}')
+    if ('{force}' -ne '') {{ $argsList += '--force' }}
+    & $uvExe @argsList
+    exit $LASTEXITCODE
+}} finally {{
+    if (Test-Path $tempRoot) {{
+        Remove-Item $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }}
+}}"#,
+            script = ps_escape(&script_path),
+            wall = ps_escape(&wall_dir),
+            masks = ps_escape(&masks_dir),
+            force = force_flag,
+        );
+
+        let _ = app.emit("wallpaper-masks-progress", "Starting Outline mask generator...");
+        let child = Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                &ps_script,
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+
+        match child {
+            Ok(mut c) => {
+                if let Some(stdout) = c.stdout.take() {
+                    let reader = BufReader::new(stdout);
+                    for line in reader.lines().map_while(Result::ok) {
+                        let trimmed = line.trim();
+                        if !trimmed.is_empty() {
+                            let _ = app.emit("wallpaper-masks-progress", trimmed);
+                        }
+                    }
+                }
+                let ok = c.wait().map(|s| s.success()).unwrap_or(false);
+                let _ = app.emit("wallpaper-masks-done", ok);
+            }
+            Err(e) => {
+                let _ = app.emit("wallpaper-masks-progress", format!("Failed to start: {e}"));
+                let _ = app.emit("wallpaper-masks-done", false);
+            }
+        }
+    });
+
+    Ok(())
 }

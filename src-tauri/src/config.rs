@@ -122,6 +122,12 @@ pub struct Config {
     /// "builtin" (launcher picker) or "external" (run the command below).
     pub wallpaper_switcher: String,
     pub wallpaper_command: String,
+    /// Play a GPU shader transition animation on the desktop layer when changing wallpaper.
+    pub wallpaper_transition: bool,
+    /// "auto" (Outline if mask exists, else Contagion), "contagion", or "outline".
+    pub wallpaper_transition_mode: String,
+    /// Duration of the wallpaper transition animation in milliseconds (400-5000, default 1800).
+    pub wallpaper_transition_ms: u32,
     /// Most recently applied wallpaper from this app. Set by the backend only.
     pub last_wallpaper: String,
     /// true = replace Alt+Tab with the custom switcher; false = use the Windows default.
@@ -174,6 +180,9 @@ impl Default for Config {
             wallpaper_dir: String::new(),
             wallpaper_switcher: "builtin".into(),
             wallpaper_command: String::new(),
+            wallpaper_transition: true,
+            wallpaper_transition_mode: "auto".into(),
+            wallpaper_transition_ms: 1800,
             last_wallpaper: String::new(),
             alt_tab: true,
             touchpad_gestures: true,
@@ -299,6 +308,10 @@ fn sanitize(mut c: Config) -> Config {
     if c.wallpaper_switcher != "external" {
         c.wallpaper_switcher = "builtin".into();
     }
+    if !matches!(c.wallpaper_transition_mode.as_str(), "auto" | "contagion" | "outline") {
+        c.wallpaper_transition_mode = "auto".into();
+    }
+    c.wallpaper_transition_ms = c.wallpaper_transition_ms.clamp(400, 5000);
     if c.win_key_action != "launcher" {
         c.win_key_action = "activities".into();
     }
