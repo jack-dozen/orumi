@@ -1181,6 +1181,7 @@ export default function Notch() {
   const [quickSubView, setQuickSubView] = useState<QuickSubView>("grid");
   const [instantHide, setInstantHide] = useState(false);
   const [wsOsd, setWsOsd] = useState<WsOsd | null>(null);
+  const [osdPending, setOsdPending] = useState(false);
   const [osdOpen, setOsdOpen] = useState(false);
   const osdTimer = useRef<number | undefined>(undefined);
 
@@ -1270,9 +1271,26 @@ export default function Notch() {
         ? "toast"
         : "hidden";
 
+  // Pre-commit the upcoming mode's layout/dimensions while still off-screen so opening slides in
+  // cleanly at its target size instead of simultaneously morphing width/height from the previous mode.
+  const preparedMode: "hidden" | "ws" | "toast" | "compact" | "lyrics" | "full" =
+    mode !== "hidden"
+      ? mode
+      : opening
+        ? compact && compactLyrics
+          ? "lyrics"
+          : compact
+            ? "compact"
+            : "full"
+        : osdPending && wsOsd
+          ? "ws"
+          : notifs.activeToast
+            ? "toast"
+            : "hidden";
+
   const lastModeRef = useRef<"ws" | "toast" | "compact" | "lyrics" | "full">("compact");
-  if (mode !== "hidden") lastModeRef.current = mode;
-  const activeMode = mode !== "hidden" ? mode : lastModeRef.current;
+  if (preparedMode !== "hidden") lastModeRef.current = preparedMode;
+  const activeMode = preparedMode !== "hidden" ? preparedMode : lastModeRef.current;
 
   const lastToastRef = useRef(notifs.activeToast);
   if (notifs.activeToast) lastToastRef.current = notifs.activeToast;
@@ -1398,21 +1416,32 @@ export default function Notch() {
 
   // Top-notch workspace OSD when switching workspaces while the full notch is closed.
   useEffect(() => {
+    let timer = 0;
     let raf1 = 0;
     let raf2 = 0;
     const unlisten = listen<WsOsd>("workspace-osd", (e) => {
+      window.clearTimeout(timer);
       cancelAnimationFrame(raf1);
       cancelAnimationFrame(raf2);
       setWsOsd(e.payload);
-      raf1 = requestAnimationFrame(() => {
-        raf2 = requestAnimationFrame(() => {
-          setOsdOpen(true);
+      setOsdPending(true);
+      timer = window.setTimeout(() => {
+        timer = 0;
+        raf1 = requestAnimationFrame(() => {
+          void document.body.offsetHeight;
+          raf2 = requestAnimationFrame(() => {
+            setOsdOpen(true);
+          });
         });
-      });
+      }, 0);
       window.clearTimeout(osdTimer.current);
-      osdTimer.current = window.setTimeout(() => setOsdOpen(false), 1150);
+      osdTimer.current = window.setTimeout(() => {
+        setOsdPending(false);
+        setOsdOpen(false);
+      }, 1150);
     });
     return () => {
+      window.clearTimeout(timer);
       cancelAnimationFrame(raf1);
       cancelAnimationFrame(raf2);
       unlisten.then((fn) => fn());
@@ -1424,6 +1453,7 @@ export default function Notch() {
   useEffect(() => {
     if (visible) {
       window.clearTimeout(osdTimer.current);
+      setOsdPending(false);
       setOsdOpen(false);
     }
   }, [visible]);

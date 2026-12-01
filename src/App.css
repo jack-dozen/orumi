@@ -275,16 +275,19 @@ button {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
   transition:
     transform 340ms var(--morph-ease),
-    opacity 190ms ease,
-    width 340ms var(--morph-spring),
-    height 340ms var(--morph-spring),
-    border-radius 280ms var(--morph-ease);
+    opacity 190ms ease;
 }
 
 .notch--visible {
   opacity: 1;
   pointer-events: auto;
   transform: translateY(0) scaleX(1) scaleY(1);
+  transition:
+    transform 340ms var(--morph-ease),
+    opacity 190ms ease,
+    width 340ms var(--morph-spring),
+    height 340ms var(--morph-spring),
+    border-radius 280ms var(--morph-ease);
 }
 
 .notch--passthrough {
