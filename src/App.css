@@ -4164,6 +4164,15 @@ button.vb__icon:hover {
   pointer-events: none;
 }
 
+.wmov__space-sep {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 0;
+  border-top: 1px solid color-mix(in srgb, var(--outline-variant) 55%, transparent);
+  pointer-events: none;
+}
+
 .wmov__tile {
   position: absolute;
   box-sizing: border-box;

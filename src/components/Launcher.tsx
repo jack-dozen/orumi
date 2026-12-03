@@ -12,6 +12,8 @@ import WmCheatsheet from "./WmCheatsheet";
 
 type AppEntry = { name: string; id: string };
 
+type LaunchHint = "float" | "empty_slot";
+
 /** One result row, whether an app or an action. */
 type Item = {
   key: string;
@@ -23,7 +25,7 @@ type Item = {
   /** true = glyph is a Material Symbols icon name, not a letter. */
   symbol?: boolean;
   dangerous?: boolean;
-  run: () => void;
+  run: (launchHint?: LaunchHint) => void;
 };
 
 type ActionDef = {
@@ -357,14 +359,14 @@ export default function Launcher() {
       name: a.name,
       glyph: a.name.charAt(0).toUpperCase(),
       icon: `aumid:${a.id}`,
-      run: () => {
-        invoke("launch_app", { id: a.id }).catch(() => {});
+      run: (launchHint?: LaunchHint) => {
+        invoke("launch_app", { id: a.id, hint: launchHint ?? null }).catch(() => {});
       },
     }));
   }, [apps, query, mode]);
 
   /** Run an item; dangerous actions require two confirmations. */
-  const activate = (item?: Item) => {
+  const activate = (item?: Item, launchHint?: LaunchHint) => {
     if (!item) return;
     if (item.dangerous && armed !== item.key) {
       setArmed(item.key);
@@ -392,7 +394,7 @@ export default function Launcher() {
       return;
     }
     close();
-    item.run();
+    item.run(launchHint);
   };
 
   const showList = !compact || mode === "actions" || query.trim().length > 0;
@@ -454,7 +456,13 @@ export default function Launcher() {
         setIndex((i) => (reversed ? Math.max(i - 1, 0) : Math.min(i + 1, results.length - 1)));
       }
     } else if (e.key === "Enter") {
-      if (showList) activate(results[index]);
+      e.preventDefault();
+      const launchHint: LaunchHint | undefined = e.shiftKey
+        ? "float"
+        : e.altKey
+          ? "empty_slot"
+          : undefined;
+      if (showList) activate(results[index], launchHint);
     } else if (e.key === "Escape") {
       close();
     }
@@ -495,7 +503,14 @@ export default function Launcher() {
           onMouseMove={() => {
             if (i !== index) setIndex(i);
           }}
-          onClick={() => activate(item)}
+          onClick={(e) => {
+            const launchHint: LaunchHint | undefined = e.shiftKey
+              ? "float"
+              : e.altKey
+                ? "empty_slot"
+                : undefined;
+            activate(item, launchHint);
+          }}
         >
           {item.icon ? (
             <AppIcon target={item.icon} fallback={item.glyph} size={36} lazy />

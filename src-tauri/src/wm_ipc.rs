@@ -80,6 +80,10 @@ pub struct OverviewWorkspaceData {
     pub height: i32,
     pub view_y: i32,
     pub view_h: i32,
+    #[serde(default)]
+    pub space_h: i32,
+    #[serde(default)]
+    pub space_count: usize,
     pub focused: i64,
     pub items: Vec<OverviewItemData>,
 }
@@ -344,16 +348,30 @@ fn maybe_spawn_vscroll(app: &AppHandle) {
 }
 
 pub fn sync_shell_relay(app: &AppHandle) {
-    let alt_tab = crate::config::current(app).alt_tab;
+    let cfg = crate::config::current(app);
+    let alt_tab = cfg.alt_tab;
     let winkey = crate::activities::is_win_key_enabled();
+    let style = if cfg.ui_style == "fluent" {
+        "fluent"
+    } else {
+        "material"
+    };
     let cmd = format!(
         "shell_relay {} {}",
         if alt_tab { 1 } else { 0 },
         if winkey { 1 } else { 0 }
     );
+    let style_cmd = format!("ui_style {style}");
     thread::spawn(move || {
         let _ = send_cmd(&cmd);
+        let _ = send_cmd(&style_cmd);
     });
+}
+
+/// Arm a one-shot launch placement hint (`"float"`, `"empty_slot"`, `"new_space"`) in `vscroll-wm`
+/// right before launching an app so the next newly appeared top-level window is placed accordingly.
+pub fn set_launch_hint(mode: &str) {
+    let _ = send_cmd(&format!("launch_hint {mode} 6000"));
 }
 
 pub fn sync_shell_relay_current() {
@@ -749,6 +767,8 @@ pub struct WmConfigData {
     pub mouse_drag: bool,
     pub remember_layout: bool,
     #[serde(default = "default_true")]
+    pub float_auto_minimize: bool,
+    #[serde(default = "default_true")]
     pub snap_layouts: bool,
     #[serde(default = "default_true")]
     pub snap_assist: bool,
@@ -779,6 +799,7 @@ fn default_wm_config() -> WmConfigData {
         height_step: 80,
         mouse_drag: true,
         remember_layout: true,
+        float_auto_minimize: true,
         snap_layouts: true,
         snap_assist: true,
         snap_trigger: 24,
@@ -872,6 +893,11 @@ fn parse_wm_conf(text: &str) -> WmConfigData {
                     d.remember_layout = b;
                 }
             }
+            "float_auto_minimize" => {
+                if let Some(b) = parse_wm_bool(val) {
+                    d.float_auto_minimize = b;
+                }
+            }
             "snap_layouts" => {
                 if let Some(b) = parse_wm_bool(val) {
                     d.snap_layouts = b;
@@ -952,6 +978,10 @@ fn render_wm_conf(
         (
             "remember_layout",
             if data.remember_layout { "on" } else { "off" }.to_string(),
+        ),
+        (
+            "float_auto_minimize",
+            if data.float_auto_minimize { "on" } else { "off" }.to_string(),
         ),
         (
             "snap_layouts",

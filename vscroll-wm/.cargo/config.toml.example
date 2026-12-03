@@ -1,0 +1,3 @@
+# Local development override: copy to .cargo/config.toml to build against a local vscroll-wm engine checkout.
+[patch."https://github.com/jack-dozen/vscroll-wm.git"]
+vscroll-layout = { path = "../../../wm pokonya/vscroll-wm" }

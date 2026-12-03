@@ -190,7 +190,10 @@ pub async fn list_apps(refresh: bool, app: AppHandle) -> Result<Vec<AppEntry>, S
 }
 
 #[tauri::command]
-pub fn launch_app(id: String) -> Result<(), String> {
+pub fn launch_app(id: String, hint: Option<String>) -> Result<(), String> {
+    if let Some(mode) = hint.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        crate::wm_ipc::set_launch_hint(mode);
+    }
     Command::new("explorer.exe")
         .arg(format!("shell:AppsFolder\\{id}"))
         .creation_flags(CREATE_NO_WINDOW)
