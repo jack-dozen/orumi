@@ -1,19 +1,31 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use std::{os::windows::process::CommandExt, process::Command, sync::Mutex};
+use std::{
+    collections::HashSet,
+    fs,
+    os::windows::{fs::MetadataExt, process::CommandExt},
+    path::PathBuf,
+    process::Command,
+    sync::Mutex,
+};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use windows::{
-    core::{w, GUID, Interface, PWSTR},
+    core::{w, GUID, Interface, PCWSTR, PWSTR},
     Win32::{
         Foundation::PROPERTYKEY,
         System::Com::{
             CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED,
         },
-        UI::Shell::{
-            BHID_EnumItems, IEnumShellItems, IShellItem, IShellItem2,
-            SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
+        UI::{
+            Shell::{
+                BHID_EnumItems, FOLDERID_Desktop, FOLDERID_PublicDesktop, IEnumShellItems,
+                IShellItem, IShellItem2, KNOWN_FOLDER_FLAG, SHCreateItemFromParsingName,
+                SHGetKnownFolderPath, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
+                ShellExecuteW,
+            },
+            WindowsAndMessaging::SW_SHOWNORMAL,
         },
     },
 };
@@ -46,6 +58,13 @@ struct RawApp {
 pub struct AppEntry {
     name: String,
     id: String,
+}
+
+#[derive(Clone, Serialize)]
+pub struct DesktopEntry {
+    name: String,
+    path: String,
+    is_dir: bool,
 }
 
 /// Cache of the app list (None = not loaded yet).
@@ -200,6 +219,106 @@ pub fn launch_app(id: String, hint: Option<String>) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+const FILE_ATTRIBUTE_SYSTEM: u32 = 0x4;
+
+fn desktop_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let mut seen = HashSet::new();
+    unsafe {
+        for folder_id in [&FOLDERID_Desktop, &FOLDERID_PublicDesktop] {
+            if let Ok(pwstr) = SHGetKnownFolderPath(folder_id, KNOWN_FOLDER_FLAG(0), None) {
+                let s = take_pwstr(pwstr);
+                if !s.is_empty() && seen.insert(s.to_lowercase()) {
+                    dirs.push(PathBuf::from(s));
+                }
+            }
+        }
+    }
+    dirs
+}
+
+fn load_desktop_items() -> Vec<DesktopEntry> {
+    let mut items = Vec::new();
+    let mut seen_paths = HashSet::new();
+
+    for dir in desktop_dirs() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            let attrs = meta.file_attributes();
+            if attrs & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM) != 0 {
+                continue;
+            }
+            let file_name = entry.file_name().to_string_lossy().into_owned();
+            if file_name.is_empty() || file_name.eq_ignore_ascii_case("desktop.ini") {
+                continue;
+            }
+
+            let is_dir = meta.is_dir();
+            let name = if !is_dir
+                && path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("lnk") || e.eq_ignore_ascii_case("url"))
+            {
+                path.file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(file_name)
+            } else {
+                file_name
+            };
+
+            let path_str = path.to_string_lossy().into_owned();
+            if seen_paths.insert(path_str.to_lowercase()) {
+                items.push(DesktopEntry {
+                    name,
+                    path: path_str,
+                    is_dir,
+                });
+            }
+        }
+    }
+
+    items.sort_by_key(|d| d.name.to_lowercase());
+    items
+}
+
+#[tauri::command]
+pub async fn list_desktop_items() -> Result<Vec<DesktopEntry>, String> {
+    tauri::async_runtime::spawn_blocking(load_desktop_items)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn open_path(path: String, hint: Option<String>) -> Result<(), String> {
+    if let Some(mode) = hint.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        crate::wm_ipc::set_launch_hint(mode);
+    }
+    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    let res = unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(wide.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if (res.0 as isize) <= 32 {
+        return Err(format!("Failed to open path (code {})", res.0 as isize));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -253,6 +253,8 @@ pub fn run() {
             visualizer::set_visualizer_active,
             apps::list_apps,
             apps::launch_app,
+            apps::list_desktop_items,
+            apps::open_path,
             actions::run_action,
             winlist::list_windows,
             winlist::focus_window,

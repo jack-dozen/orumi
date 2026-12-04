@@ -185,6 +185,7 @@ pub fn is_elevated() -> bool {
 }
 
 /// Open the log directory in Windows Explorer (creates it first if missing).
+#[allow(dead_code)]
 pub fn open_log_folder() {
     let dir = log_dir();
     let _ = fs::create_dir_all(&dir);

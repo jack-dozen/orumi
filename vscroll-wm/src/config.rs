@@ -639,6 +639,7 @@ pub fn label(
     }
 }
 
+#[allow(dead_code)]
 pub fn active_config_path() -> Option<PathBuf> {
     find_file()
 }
