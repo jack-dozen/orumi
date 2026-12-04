@@ -15,6 +15,7 @@ mod theme;
 mod wifi;
 mod winlist;
 mod wallpaper;
+mod wallpaper_fx;
 mod altswitch;
 mod tray_flyout;
 mod activities;
@@ -25,6 +26,7 @@ mod previews;
 mod capture;
 mod visualizer;
 mod wm_ipc;
+mod touchpad;
 
 use std::{
     collections::HashMap,
@@ -237,17 +239,22 @@ pub fn run() {
             theme::wallpaper_pixels,
             theme::set_theme,
             theme::get_theme,
+            theme::windows_colors,
             theme::mica_backdrop,
             theme::get_mica,
             wallpaper::list_wallpapers,
             wallpaper::set_wallpaper,
             wallpaper::run_wallpaper_command,
+            wallpaper::wallpaper_mask_status,
+            wallpaper::generate_wallpaper_masks,
             media::get_media,
             media::media_control,
             media::media_seek,
             visualizer::set_visualizer_active,
             apps::list_apps,
             apps::launch_app,
+            apps::list_desktop_items,
+            apps::open_path,
             actions::run_action,
             winlist::list_windows,
             winlist::focus_window,
@@ -328,6 +335,8 @@ pub fn run() {
             // Install the swallowing Alt+Tab hook last so it is first in the low-level hook chain.
             altswitch::set_enabled(cfg.alt_tab && cfg.panels.switcher);
             altswitch::start(app.handle().clone());
+            touchpad::set_config(cfg.touchpad_gestures, &cfg.touchpad_swipe_up);
+            touchpad::start(app.handle().clone());
 
             // --- Global hotkeys (from config) ---
             config::init_hotkeys(app.handle(), &cfg.hotkeys)?;

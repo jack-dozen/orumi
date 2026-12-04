@@ -6,6 +6,8 @@ export type Hotkeys = { bar: string; notch: string; launcher: string };
 
 export type PanelEdge = "left" | "right" | "top" | "bottom";
 
+export type WmUiMode = "orumi" | "wm" | "off";
+
 export type PanelPref = {
   enabled: boolean;
   edge: PanelEdge;
@@ -22,8 +24,8 @@ export type PanelsConfig = {
   activities: boolean;
 };
 
-/** mode "auto" = from the wallpaper; "custom" = uses `value`. */
-export type ColorSlot = { mode: "auto" | "custom"; value: string };
+/** mode "auto" = from the wallpaper; "windows" = follow Windows theme/accent; "custom" = uses `value`. */
+export type ColorSlot = { mode: "auto" | "windows" | "custom"; value: string };
 
 export type Colors = {
   bg0: ColorSlot; // panel background
@@ -40,7 +42,13 @@ export type Config = {
   wallpaper_dir: string;
   wallpaper_switcher: "builtin" | "external";
   wallpaper_command: string;
+  wallpaper_transition: boolean;
+  wallpaper_transition_mode: "auto" | "contagion" | "outline";
+  wallpaper_transition_ms: number;
+  last_wallpaper?: string;
   alt_tab: boolean;
+  touchpad_gestures: boolean;
+  touchpad_swipe_up: "activities" | "overview";
   taskbar_autohide: boolean;
   taskbar_hidden: boolean;
   bar_app_style: "icons" | "dots";
@@ -56,6 +64,9 @@ export type Config = {
   notifications_popup: boolean;
   notifications_suppress_native: boolean;
   win_key_action: "activities" | "launcher";
+  wm_overview_ui: WmUiMode;
+  wm_cheatsheet_ui: WmUiMode;
+  wm_osd_ui: WmUiMode;
   panels: PanelsConfig;
   hotkeys: Hotkeys;
 };

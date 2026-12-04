@@ -3,18 +3,22 @@ import { listen } from "@tauri-apps/api/event";
 
 /**
  * True while the panel with this label is being shown by Rust.
- * Opening waits two animation frames so WebView2 commits the hidden initial
- * layout (mode, compact height, focus) before starting the CSS transition.
+ * Opening waits for a macrotask + two animation frames (with a forced layout flush in between)
+ * so WebView2 waking from `SW_HIDE` always commits the off-screen initial layout before starting
+ * the CSS slide transition.
  */
 export function useEdgeVisible(label: string): boolean {
   const [shown, setShown] = useState(false);
+  const timer = useRef(0);
   const raf1 = useRef(0);
   const raf2 = useRef(0);
 
   useEffect(() => {
     const clearPending = () => {
+      window.clearTimeout(timer.current);
       cancelAnimationFrame(raf1.current);
       cancelAnimationFrame(raf2.current);
+      timer.current = 0;
       raf1.current = 0;
       raf2.current = 0;
     };
@@ -25,11 +29,15 @@ export function useEdgeVisible(label: string): boolean {
         setShown(false);
         return;
       }
-      raf1.current = requestAnimationFrame(() => {
-        raf2.current = requestAnimationFrame(() => {
-          setShown(true);
+      timer.current = window.setTimeout(() => {
+        timer.current = 0;
+        raf1.current = requestAnimationFrame(() => {
+          void document.body.offsetHeight;
+          raf2.current = requestAnimationFrame(() => {
+            setShown(true);
+          });
         });
-      });
+      }, 0);
     });
 
     return () => {

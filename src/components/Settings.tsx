@@ -278,6 +278,52 @@ export default function AppSettings() {
             </button>
           </div>
         </Row>
+        <Row label="Touchpad gestures">
+          <div className="segmented segmented--small">
+            <button
+              type="button"
+              className={(cfg.touchpad_gestures ?? true) ? "segmented__on" : ""}
+              onClick={() => save({ touchpad_gestures: true })}
+            >
+              On
+            </button>
+            <button
+              type="button"
+              className={!(cfg.touchpad_gestures ?? true) ? "segmented__on" : ""}
+              onClick={() => save({ touchpad_gestures: false })}
+            >
+              Off
+            </button>
+          </div>
+          <button
+            type="button"
+            className="wmset__btn"
+            title="Set Windows 3- and 4-finger gestures to Nothing so only ORUMI handles them"
+            onClick={() => invoke("open_settings_page", { page: "touchpad" }).catch(() => {})}
+          >
+            Windows settings
+          </button>
+        </Row>
+        {(cfg.touchpad_gestures ?? true) && (
+          <Row label="3-finger swipe up">
+            <div className="segmented segmented--small">
+              <button
+                type="button"
+                className={(cfg.touchpad_swipe_up ?? "activities") !== "overview" ? "segmented__on" : ""}
+                onClick={() => save({ touchpad_swipe_up: "activities" })}
+              >
+                Activities
+              </button>
+              <button
+                type="button"
+                className={cfg.touchpad_swipe_up === "overview" ? "segmented__on" : ""}
+                onClick={() => save({ touchpad_swipe_up: "overview" })}
+              >
+                WM Overview
+              </button>
+            </div>
+          </Row>
+        )}
         <Row label="Windows taskbar">
           <div className="segmented segmented--small">
             <button
@@ -584,14 +630,14 @@ export function ColorSettings() {
     );
   };
 
-  const resetAll = () =>
+  const applyAllMode = (mode: ColorSlot["mode"]) =>
     saveConfig({
       ...cfg,
       colors: {
-        bg0: { ...cfg.colors.bg0, mode: "auto" },
-        bg1: { ...cfg.colors.bg1, mode: "auto" },
-        fg: { ...cfg.colors.fg, mode: "auto" },
-        accent: { ...cfg.colors.accent, mode: "auto" },
+        bg0: { ...cfg.colors.bg0, mode },
+        bg1: { ...cfg.colors.bg1, mode },
+        fg: { ...cfg.colors.fg, mode },
+        accent: { ...cfg.colors.accent, mode },
       },
     }).catch(() => {});
 
@@ -618,6 +664,12 @@ export function ColorSettings() {
                     onClick={() => patchSlot(s.key, { mode: "auto" })}
                   >
                     Wallpaper
+                  </button>
+                  <button
+                    className={slot.mode === "windows" ? "segmented__on" : ""}
+                    onClick={() => patchSlot(s.key, { mode: "windows" })}
+                  >
+                    Windows
                   </button>
                   <button
                     className={slot.mode === "custom" ? "segmented__on" : ""}
@@ -669,9 +721,14 @@ export function ColorSettings() {
           onPointerUp={() => saveConfig({ ...cfg, bg_tint: tint }).catch(() => {})}
           onKeyUp={() => saveConfig({ ...cfg, bg_tint: tint }).catch(() => {})}
         />
-        <button className="linkbtn" onClick={resetAll}>
-          Reset all to wallpaper
-        </button>
+        <div className="colorfoot__actions">
+          <button className="linkbtn" onClick={() => applyAllMode("windows")}>
+            Follow Windows
+          </button>
+          <button className="linkbtn" onClick={() => applyAllMode("auto")}>
+            Reset to wallpaper
+          </button>
+        </div>
       </div>
     </div>
   );

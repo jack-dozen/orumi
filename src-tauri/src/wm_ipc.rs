@@ -80,6 +80,10 @@ pub struct OverviewWorkspaceData {
     pub height: i32,
     pub view_y: i32,
     pub view_h: i32,
+    #[serde(default)]
+    pub space_h: i32,
+    #[serde(default)]
+    pub space_count: usize,
     pub focused: i64,
     pub items: Vec<OverviewItemData>,
 }
@@ -161,15 +165,18 @@ fn apply_snapshot(app: Option<&AppHandle>, next: WmSnapshot) {
     if let Some(app) = app {
         let _ = app.emit("windows-changed", ());
         let _ = app.emit("workspaces-changed", ());
+        let (ov_mode, cs_mode, osd_mode) = read_ui_modes(app);
         if let Some(payload) = osd_payload {
-            crate::edge::notify_notch_popup_with(app, Duration::from_millis(1600), move |a| {
-                let _ = a.emit_to("notch", "workspace-osd", payload);
-            });
+            if osd_mode == "orumi" {
+                crate::edge::notify_notch_popup_with(app, Duration::from_millis(1600), move |a| {
+                    let _ = a.emit_to("notch", "workspace-osd", payload);
+                });
+            }
         }
-        if cheatsheet_toggled {
+        if cheatsheet_toggled && cs_mode == "orumi" {
             toggle_cheatsheet_ui(app);
         }
-        if overview_toggled {
+        if overview_toggled && ov_mode == "orumi" {
             toggle_overview_ui(app, "hotkey");
         }
     }
@@ -344,16 +351,30 @@ fn maybe_spawn_vscroll(app: &AppHandle) {
 }
 
 pub fn sync_shell_relay(app: &AppHandle) {
-    let alt_tab = crate::config::current(app).alt_tab;
+    let cfg = crate::config::current(app);
+    let alt_tab = cfg.alt_tab;
     let winkey = crate::activities::is_win_key_enabled();
+    let style = if cfg.ui_style == "fluent" {
+        "fluent"
+    } else {
+        "material"
+    };
     let cmd = format!(
         "shell_relay {} {}",
         if alt_tab { 1 } else { 0 },
         if winkey { 1 } else { 0 }
     );
+    let style_cmd = format!("ui_style {style}");
     thread::spawn(move || {
         let _ = send_cmd(&cmd);
+        let _ = send_cmd(&style_cmd);
     });
+}
+
+/// Arm a one-shot launch placement hint (`"float"`, `"empty_slot"`, `"new_space"`) in `vscroll-wm`
+/// right before launching an app so the next newly appeared top-level window is placed accordingly.
+pub fn set_launch_hint(mode: &str) {
+    let _ = send_cmd(&format!("launch_hint {mode} 6000"));
 }
 
 pub fn sync_shell_relay_current() {
@@ -419,9 +440,7 @@ pub fn start(app: AppHandle) {
             while !SHUTDOWN.load(Ordering::Relaxed) {
                 match File::open(EVENT_PIPE) {
                     Ok(file) => {
-                        let _ = send_cmd("osd off");
-                        let _ = send_cmd("cheatsheet_ui off");
-                        let _ = send_cmd("overview_ui off");
+                        sync_ui_modes_now(&app);
                         sync_shell_relay(&app);
                         sync_outer_inset(&app);
                         let sync_app = app.clone();
@@ -506,9 +525,46 @@ pub fn toggle_overview_ui(app: &AppHandle, source: &str) {
     panels.set("overview", true);
 }
 
+fn read_ui_modes(app: &AppHandle) -> (String, String, String) {
+    let cfg = crate::config::current(app);
+    (cfg.wm_overview_ui, cfg.wm_cheatsheet_ui, cfg.wm_osd_ui)
+}
+
+fn sync_ui_modes_now(app: &AppHandle) {
+    let (ov, cs, osd) = read_ui_modes(app);
+    let ov_arg = match ov.as_str() {
+        "wm" => "wm",
+        "off" => "disabled",
+        _ => "orumi",
+    };
+    let cs_arg = match cs.as_str() {
+        "wm" => "wm",
+        "off" => "disabled",
+        _ => "orumi",
+    };
+    let osd_arg = if osd == "wm" { "on" } else { "off" };
+    let _ = send_cmd(&format!("overview_ui {ov_arg}"));
+    let _ = send_cmd(&format!("cheatsheet_ui {cs_arg}"));
+    let _ = send_cmd(&format!("osd {osd_arg}"));
+}
+
+pub fn sync_ui_modes(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || sync_ui_modes_now(&app));
+}
+
 #[tauri::command]
 pub fn wm_cheatsheet_toggle(app: AppHandle) {
-    toggle_cheatsheet_ui(&app);
+    let (_, cs, _) = read_ui_modes(&app);
+    match cs.as_str() {
+        "orumi" => toggle_cheatsheet_ui(&app),
+        "wm" => {
+            thread::spawn(|| {
+                let _ = send_cmd("cheatsheet");
+            });
+        }
+        _ => {}
+    }
 }
 
 #[tauri::command]
@@ -519,7 +575,16 @@ pub fn wm_cheatsheet_groups() -> Result<Vec<CheatsheetGroup>, String> {
 
 #[tauri::command]
 pub fn wm_overview_toggle(app: AppHandle, source: Option<String>) {
-    toggle_overview_ui(&app, source.as_deref().unwrap_or("bar"));
+    let (ov, _, _) = read_ui_modes(&app);
+    match ov.as_str() {
+        "orumi" => toggle_overview_ui(&app, source.as_deref().unwrap_or("bar")),
+        "wm" => {
+            thread::spawn(|| {
+                let _ = send_cmd("overview");
+            });
+        }
+        _ => {}
+    }
 }
 
 #[tauri::command]
@@ -659,6 +724,40 @@ pub fn switch_workspace(index: usize, focus: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Step to the adjacent `vscroll-wm` workspace (`delta`: -1 = previous, +1 = next) off-thread.
+pub fn step_workspace(delta: i32) {
+    if delta == 0 {
+        return;
+    }
+    let target = {
+        let Ok(g) = WM_SNAPSHOT.read() else { return };
+        if !g.connected || g.paused {
+            return;
+        }
+        let cur_has_windows = g
+            .workspaces
+            .get(g.active_ws)
+            .is_some_and(|w| !w.windows.is_empty());
+        let max_idx = if cur_has_windows {
+            g.workspaces.len().min(8)
+        } else {
+            g.workspaces.len().saturating_sub(1).min(8)
+        };
+        let next = if delta < 0 {
+            g.active_ws.saturating_sub(1)
+        } else {
+            (g.active_ws + 1).min(max_idx)
+        };
+        if next == g.active_ws {
+            return;
+        }
+        next
+    };
+    thread::spawn(move || {
+        let _ = switch_workspace(target, true);
+    });
+}
+
 pub fn move_window_to_workspace(hwnd: i64, index: usize) -> Result<(), String> {
     let _ = send_cmd(&format!("move {hwnd} {index}"))?;
     refresh_snapshot_sync();
@@ -715,6 +814,8 @@ pub struct WmConfigData {
     pub mouse_drag: bool,
     pub remember_layout: bool,
     #[serde(default = "default_true")]
+    pub float_auto_minimize: bool,
+    #[serde(default = "default_true")]
     pub snap_layouts: bool,
     #[serde(default = "default_true")]
     pub snap_assist: bool,
@@ -745,6 +846,7 @@ fn default_wm_config() -> WmConfigData {
         height_step: 80,
         mouse_drag: true,
         remember_layout: true,
+        float_auto_minimize: true,
         snap_layouts: true,
         snap_assist: true,
         snap_trigger: 24,
@@ -838,6 +940,11 @@ fn parse_wm_conf(text: &str) -> WmConfigData {
                     d.remember_layout = b;
                 }
             }
+            "float_auto_minimize" => {
+                if let Some(b) = parse_wm_bool(val) {
+                    d.float_auto_minimize = b;
+                }
+            }
             "snap_layouts" => {
                 if let Some(b) = parse_wm_bool(val) {
                     d.snap_layouts = b;
@@ -918,6 +1025,10 @@ fn render_wm_conf(
         (
             "remember_layout",
             if data.remember_layout { "on" } else { "off" }.to_string(),
+        ),
+        (
+            "float_auto_minimize",
+            if data.float_auto_minimize { "on" } else { "off" }.to_string(),
         ),
         (
             "snap_layouts",

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { usePanelEdge } from "../theme";
 import AppSettings, { ColorSettings } from "./Settings";
 import PanelSettings from "./PanelSettings";
 import WmSettings from "./WmSettings";
@@ -21,6 +22,7 @@ export default function LauncherSettings({
   onWidth?: (w: number | null) => void;
 }) {
   const [section, setSection] = useState<Section>("app");
+  const isTop = usePanelEdge() === "top";
 
   useEffect(() => {
     onWidth?.(
@@ -43,25 +45,42 @@ export default function LauncherSettings({
     return () => window.removeEventListener("keydown", onKey);
   }, [onBack]);
 
+  const tabs = (
+    <div className="segmented">
+      {SECTIONS.map(([id, label]) => (
+        <button
+          key={id}
+          className={section === id ? "segmented__on" : ""}
+          onClick={() => setSection(id)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
+  const body = (
+    <div className="lsettings__body">
+      {section === "app" && <AppSettings />}
+      {section === "panels" && <PanelSettings />}
+      {section === "color" && <ColorSettings />}
+      {section === "wm" && <WmSettings />}
+    </div>
+  );
+
   return (
     <div className="lsettings">
-      <div className="segmented">
-        {SECTIONS.map(([id, label]) => (
-          <button
-            key={id}
-            className={section === id ? "segmented__on" : ""}
-            onClick={() => setSection(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <div className="lsettings__body">
-        {section === "app" && <AppSettings />}
-        {section === "panels" && <PanelSettings />}
-        {section === "color" && <ColorSettings />}
-        {section === "wm" && <WmSettings />}
-      </div>
+      {isTop ? (
+        <>
+          {tabs}
+          {body}
+        </>
+      ) : (
+        <>
+          {body}
+          {tabs}
+        </>
+      )}
       <div className="lsettings__hint">Esc to go back</div>
     </div>
   );

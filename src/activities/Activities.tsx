@@ -305,9 +305,9 @@ export default function Activities() {
     closeActivities();
   };
 
-  const launch = (a?: AppEntry) => {
+  const launch = (a?: AppEntry, hint?: "float" | "empty_slot") => {
     if (!a) return;
-    invoke("launch_app", { id: a.id }).catch(() => {});
+    invoke("launch_app", { id: a.id, hint: hint ?? null }).catch(() => {});
     closeActivities();
   };
 
@@ -345,7 +345,9 @@ export default function Activities() {
       e.preventDefault();
       moveSel(step[e.key]);
     } else if (e.key === "Enter") {
-      launch(list[sel]);
+      e.preventDefault();
+      const hint = e.shiftKey ? "float" : e.altKey ? "empty_slot" : undefined;
+      launch(list[sel], hint);
     }
   };
 

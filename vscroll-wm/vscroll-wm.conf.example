@@ -1,5 +1,5 @@
-# Konfigurasi vscroll-wm. Salin jadi "vscroll-wm.conf" di samping vscroll-wm.exe
-# (atau di folder tempat app dijalankan, atau tunjuk dengan env VSCROLL_CONFIG).
+# Konfigurasi noren-wm. Salin jadi "noren-wm.conf" di samping noren-wm.exe
+# (atau di folder tempat app dijalankan, atau tunjuk dengan env NOREN_CONFIG).
 # Komentar hanya berlaku untuk baris yang diawali #.
 # Terapkan perubahan lewat tray -> "Muat ulang konfigurasi".
 
@@ -10,8 +10,12 @@ gap = 16
 # (160 ms, otomatis mati kalau "Animation effects" Windows dimatikan).
 # anim_ms = 160
 
-# Warna border window yang fokus (Windows 11), format #RRGGBB. off = tidak diubah.
-# focus_border = #4FA8F5
+# Warna border window yang fokus (Windows 11), format #RRGGBB, accent (warna aksen Windows/Noren), atau off = tidak diubah.
+# focus_border = accent
+
+# Warna border window target saat membidik join (Windows 11), format #RRGGBB, accent, atau off.
+# Kosong / off = ikut focus_border (atau warna aksen aktif kalau focus_border tidak diatur).
+# join_border = accent
 
 # --- Lebar lajur ---
 # Win+] menggeser pembagi ke kanan, Win+[ ke kiri, Win+\ mengembalikannya ke 50/50.
@@ -49,6 +53,9 @@ overview_size = 70
 # Petunjuk tombol di bagian bawah panel: on / off.
 overview_hint = on
 
+# Posisi minimap peta strip di samping overview: right (bawaan), left, atau off.
+overview_minimap = right
+
 # Tampilan mini tiap window: on / off. Matikan kalau ada window yang tampil kosong.
 overview_thumbnails = on
 
@@ -63,15 +70,15 @@ overview_label = title
 # Beberapa nama umum sudah bawaan (Code -> VS Code, msedge -> Edge, dst).
 # alias.wezterm-gui = WezTerm
 
-# Warna overview, format #RRGGBB (nilai di bawah adalah bawaan):
+# Warna overview, format #RRGGBB atau accent (warna aksen Windows/Noren) (nilai di bawah adalah bawaan):
 #   selected   = kursor: window yang akan dituju
 #   active     = window yang sedang aktif sekarang
 #   view       = bingkai bagian (baris) strip yang sedang tampil di layar
 #   background = latar panel
 #   box        = isi kotak window
-# overview_color_selected = #FFBE3C
-# overview_color_active = #4FA8F5
-# overview_color_view = #78C882
+# overview_color_selected = accent
+# overview_color_active = accent
+# overview_color_view = accent
 # overview_color_background = #14161C
 # overview_color_box = #2D3240
 
@@ -128,7 +135,7 @@ snap_layouts_defaults = on
 # --- Remember layout ---
 # on (default): the workspace layout (order, widths, heights, divider positions,
 # which window is on which workspace, the focused window) is saved automatically to
-# %LOCALAPPDATA%\vscroll-wm\layout.state. If vscroll-wm is started again while those
+# %LOCALAPPDATA%\noren-wm\layout.state. If noren-wm is started again while those
 # windows are still open (restart, crash), the layout comes back. Windows are matched by
 # handle plus exe/class name, so after a reboot nothing is restored (apps get new
 # handles). off: never save or restore.
@@ -136,10 +143,14 @@ remember_layout = on
 
 # --- Workspace indicator ---
 # on (default): a small panel appears near the bottom of the screen for about a second
-# whenever the workspace changes ("Workspace 2" plus one box per workspace, the current
-# one highlighted). It never takes focus and ignores clicks. Colors follow the overview
-# colors below. off: no panel.
+# whenever the workspace changes ("Workspace 2"). It never takes focus and ignores clicks.
+# Colors follow the Windows theme (or overview colors above). off: no panel.
 workspace_osd = on
+# Show pill/dot indicators for each workspace below the label: on / off (default: off).
+workspace_osd_dots = off
+# Hand off workspace OSD to Notch (or another osd.workspace provider via NIP) when running.
+# When off, or when no provider is running, WM shows its own workspace OSD.
+osd_handoff = on
 
 # --- Overview: wrap-around arrow navigation ---
 # on (default): arrow keys in the overview wrap around. Up on the top row goes to the
@@ -169,17 +180,20 @@ overview_wrap = on
 #   snap_down = win+down
 #   snap_left = win+left                move into the left column
 #   snap_right = win+right
+#   join_left / join_right / join_up / join_down = win+alt+shift+<arrow>
+#                                       quick join with adjacent window (split / stack)
+#   pick = win+alt+space                pick up window and choose drop spot (overlay)
 #   split_right = win+]                 move the column divider
 #   split_left = win+[
 #   split_reset = win+\                 divider back to 50/50
 #   maximize = win+enter                full width and height
 #   focus_left / focus_right / focus_up / focus_down = win+shift+<arrow>
 #   swap_left / swap_right / swap_up / swap_down = win+alt+<arrow>
-#   overview = win+tab, win+alt+space
+#   overview = win+tab
 #   workspace_prev = win+ctrl+left      workspace_next = win+ctrl+right
 #   workspace_goto = win+ctrl+1-9       workspace_send = win+ctrl+shift+1-9
 #   workspace_send_prev = win+ctrl+shift+left   workspace_send_next = win+ctrl+shift+right
-#   close = win+q       minimize = win+m       float = win+alt+f       inspect = win+alt+i
+#   close = win+q       minimize = win+m       float = win+alt+f       sticky = win+alt+s       inspect = win+alt+i
 #   cheatsheet = win+/
 #
 # Examples:
@@ -188,3 +202,22 @@ overview_wrap = on
 # bind.focus_left = alt+h
 # bind.focus_right = alt+l
 # bind.overview = win+o, win+alt+space
+
+# --- Floating windows ---
+# on (default): automatically minimize non-sticky floating windows when focus moves to
+# another managed window (so they stay out of the way until summoned with Alt+Tab or from
+# the overview's Floating bar). Sticky windows (Win+Alt+S) never auto-minimize.
+float_auto_minimize = on
+
+# --- Window rules (rule = ...) ---
+# Reloaded together with noren-wm.ignore via tray -> "Reload configuration" (no restart).
+# Each line is comma-separated: one or more matchers + an action. First matching rule wins.
+#   Matchers: exe:<name.exe>, class:<ClassName>, title:<substring>, max_width=<px>, max_height=<px>
+#   Actions:  float | sticky [width=<px>] [height=<px>]
+#             or workspace=<1-9>, span=left|right|full, height=1/3|1/2|full|40%
+# Examples:
+# rule = exe:vlc.exe, float, width=900, height=540
+# rule = title:Picture in Picture, sticky, width=480, height=270
+# rule = exe:discord.exe, workspace=2
+# rule = exe:code.exe, workspace=1, span=left, height=full
+# rule = class:CabinetWClass, max_width=500, max_height=400, float

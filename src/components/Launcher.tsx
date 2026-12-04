@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useConfig } from "../useConfig";
 import { useEdgeVisible } from "../useEdgeVisible";
+import { usePanelEdge } from "../theme";
 import Icon from "./Icon";
 import WallpaperPicker from "./WallpaperPicker";
 import LauncherSettings from "./LauncherSettings";
@@ -10,6 +11,9 @@ import AppIcon from "./AppIcon";
 import WmCheatsheet from "./WmCheatsheet";
 
 type AppEntry = { name: string; id: string };
+type DesktopEntry = { name: string; path: string; is_dir: boolean };
+
+type LaunchHint = "float" | "empty_slot";
 
 /** One result row, whether an app or an action. */
 type Item = {
@@ -22,7 +26,7 @@ type Item = {
   /** true = glyph is a Material Symbols icon name, not a letter. */
   symbol?: boolean;
   dangerous?: boolean;
-  run: () => void;
+  run: (launchHint?: LaunchHint) => void;
 };
 
 type ActionDef = {
@@ -71,7 +75,10 @@ const close = () => invoke("set_panel", { label: "launcher", open: false });
 export default function Launcher() {
   const visible = useEdgeVisible("launcher");
   const cfg = useConfig();
+  const edge = usePanelEdge();
+  const isTop = edge === "top";
   const [apps, setApps] = useState<AppEntry[]>([]);
+  const [desktopItems, setDesktopItems] = useState<DesktopEntry[]>([]);
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<"apps" | "actions">("apps");
   const [compact, setCompact] = useState(false);
@@ -117,10 +124,13 @@ export default function Launcher() {
     return () => ro.disconnect();
   }, []);
 
-  // Load the app list once when the app starts (takes 1-2 seconds).
+  // Load the app list once when the app starts (takes 1-2 seconds) and desktop items.
   useEffect(() => {
     invoke<AppEntry[]>("list_apps", { refresh: false })
       .then(setApps)
+      .catch(() => {});
+    invoke<DesktopEntry[]>("list_desktop_items")
+      .then(setDesktopItems)
       .catch(() => {});
   }, []);
 
@@ -140,6 +150,9 @@ export default function Launcher() {
     const unlisten = listen<boolean>("edge-visible:launcher", (e) => {
       openRef.current = e.payload;
       if (!e.payload) return;
+      invoke<DesktopEntry[]>("list_desktop_items")
+        .then(setDesktopItems)
+        .catch(() => {});
       setListMounted(true);
       setRenderLimit(36);
       openedAt.current = Date.now();
@@ -324,6 +337,9 @@ export default function Launcher() {
             invoke<AppEntry[]>("list_apps", { refresh: true })
               .then(setApps)
               .catch(() => {});
+            invoke<DesktopEntry[]>("list_desktop_items")
+              .then(setDesktopItems)
+              .catch(() => {});
           } else if (a.id === "switch_window") {
             invoke("switcher_open").catch(() => {});
           } else if (a.id === "settings") {
@@ -335,33 +351,52 @@ export default function Launcher() {
       }));
     }
 
+    const allItems: Item[] = [
+      ...apps.map((a): Item => ({
+        key: `app:${a.id}`,
+        name: a.name,
+        glyph: a.name.charAt(0).toUpperCase(),
+        icon: `aumid:${a.id}`,
+        run: (launchHint?: LaunchHint) => {
+          invoke("launch_app", { id: a.id, hint: launchHint ?? null }).catch(() => {});
+        },
+      })),
+      ...desktopItems.map((d): Item => ({
+        key: `desktop:${d.path}`,
+        name: d.name,
+        hint: d.is_dir ? "Desktop · Folder" : "Desktop",
+        glyph: d.name.charAt(0).toUpperCase(),
+        icon: `path:${d.path}`,
+        run: (launchHint?: LaunchHint) => {
+          invoke("open_path", { path: d.path, hint: launchHint ?? null }).catch(() => {});
+        },
+      })),
+    ];
+
     const q = query.trim().toLowerCase();
-    const list = q
-      ? apps
-          .map((a) => ({ a, s: score(a.name, q) }))
-          .filter((x) => x.s > 0)
-          .sort(
-            (x, y) =>
-              y.s - x.s ||
-              x.a.name.localeCompare(y.a.name, undefined, { sensitivity: "base" }),
-          )
-          .map((x) => x.a)
-      : [...apps].sort((a, b) =>
-          a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
-        );
-    return list.map((a) => ({
-      key: a.id,
-      name: a.name,
-      glyph: a.name.charAt(0).toUpperCase(),
-      icon: `aumid:${a.id}`,
-      run: () => {
-        invoke("launch_app", { id: a.id }).catch(() => {});
-      },
-    }));
-  }, [apps, query, mode]);
+    if (!q) {
+      return allItems.sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+      );
+    }
+    return allItems
+      .map((item) => {
+        const nameScore = score(item.name, q);
+        const hintScore =
+          nameScore === 0 && item.hint && score(item.hint, q) >= 40 ? 15 : 0;
+        return { item, s: Math.max(nameScore, hintScore) };
+      })
+      .filter((x) => x.s > 0)
+      .sort(
+        (x, y) =>
+          y.s - x.s ||
+          x.item.name.localeCompare(y.item.name, undefined, { sensitivity: "base" }),
+      )
+      .map((x) => x.item);
+  }, [apps, desktopItems, query, mode]);
 
   /** Run an item; dangerous actions require two confirmations. */
-  const activate = (item?: Item) => {
+  const activate = (item?: Item, launchHint?: LaunchHint) => {
     if (!item) return;
     if (item.dangerous && armed !== item.key) {
       setArmed(item.key);
@@ -389,12 +424,13 @@ export default function Launcher() {
       return;
     }
     close();
-    item.run();
+    item.run(launchHint);
   };
 
   const showList = !compact || mode === "actions" || query.trim().length > 0;
   // Browsing all apps shows A-Z top-to-bottom; searching & actions keep best match closest to the search box.
-  const reversed = mode === "actions" || query.trim().length > 0;
+  // When anchored at the top edge, the search bar sits at the top, so normal order already keeps the best match closest.
+  const reversed = !isTop && (mode === "actions" || query.trim().length > 0);
   const effectiveLimit = Math.max(renderLimit, index + 12);
   const shownResults = useMemo(
     () => (listMounted ? results.slice(0, effectiveLimit) : []),
@@ -450,7 +486,13 @@ export default function Launcher() {
         setIndex((i) => (reversed ? Math.max(i - 1, 0) : Math.min(i + 1, results.length - 1)));
       }
     } else if (e.key === "Enter") {
-      if (showList) activate(results[index]);
+      e.preventDefault();
+      const launchHint: LaunchHint | undefined = e.shiftKey
+        ? "float"
+        : e.altKey
+          ? "empty_slot"
+          : undefined;
+      if (showList) activate(results[index], launchHint);
     } else if (e.key === "Escape") {
       close();
     }
@@ -459,7 +501,7 @@ export default function Launcher() {
   const emptyText =
     mode === "actions"
       ? "No matching actions"
-      : apps.length === 0
+      : apps.length === 0 && desktopItems.length === 0
         ? "Loading applications…"
         : "No results";
 
@@ -476,6 +518,110 @@ export default function Launcher() {
     if (height === null) return;
     invoke("launcher_set_size", { width, height }).catch(() => {});
   }, [width, height]);
+
+  const resultList = showList && listMounted && (
+    <div
+      ref={listRef}
+      className={`launcher__list ${reversed ? "launcher__list--reverse" : ""}`}
+      onScroll={onListScroll}
+    >
+      {results.length === 0 && <div className="launcher__empty">{emptyText}</div>}
+      {shownResults.map((item, i) => (
+        <div
+          key={item.key}
+          className={`litem ${i === index ? "litem--active" : ""}`}
+          onMouseMove={() => {
+            if (i !== index) setIndex(i);
+          }}
+          onClick={(e) => {
+            const launchHint: LaunchHint | undefined = e.shiftKey
+              ? "float"
+              : e.altKey
+                ? "empty_slot"
+                : undefined;
+            activate(item, launchHint);
+          }}
+        >
+          {item.icon ? (
+            <AppIcon target={item.icon} fallback={item.glyph} size={36} lazy />
+          ) : (
+            <div
+              className={`litem__tile ${item.dangerous ? "litem__tile--danger" : ""}`}
+            >
+              {item.symbol ? <Icon name={item.glyph} size={22} /> : item.glyph}
+            </div>
+          )}
+          <div className="litem__text">
+            <span className="litem__name">{item.name}</span>
+            {(item.hint || armed === item.key) && (
+              <span
+                className={`litem__hint ${armed === item.key ? "litem__hint--armed" : ""}`}
+              >
+                {armed === item.key ? "Press Enter again to confirm" : item.hint}
+              </span>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+
+  const searchBar = (
+    <div className="lsearchbar" onPointerDown={activateLauncher}>
+      <button
+        type="button"
+        className={`lsearch__mode ${mode === "actions" ? "lsearch__mode--actions" : ""}`}
+        title={mode === "actions" ? "Back to application list" : "System actions (>)"}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          setMode((m) => (m === "apps" ? "actions" : "apps"));
+          setIndex(0);
+          inputRef.current?.focus();
+        }}
+      >
+        {mode === "actions" ? (
+          <Icon name="chevron_right" size={22} />
+        ) : (
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <line x1="20" y1="20" x2="16.2" y2="16.2" />
+          </svg>
+        )}
+      </button>
+      <input
+        ref={inputRef}
+        className="lsearch"
+        placeholder={
+          mode === "actions"
+            ? "Search system actions…"
+            : cfg?.search_placeholder || "Search apps…  (> system actions)"
+        }
+        value={query}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v.startsWith(">")) {
+            setMode((m) => (m === "apps" ? "actions" : "apps"));
+            setQuery(v.slice(1));
+          } else {
+            setQuery(v);
+          }
+          setIndex(0);
+        }}
+        onKeyDown={onKeyDown}
+        spellCheck={false}
+      />
+    </div>
+  );
 
   return (
     <div
@@ -507,102 +653,15 @@ export default function Launcher() {
               onDone={close}
               onWidth={setPickerWidth}
             />
+          ) : isTop ? (
+            <>
+              {searchBar}
+              {resultList}
+            </>
           ) : (
             <>
-              {showList && listMounted && (
-                <div
-                  ref={listRef}
-                  className={`launcher__list ${reversed ? "launcher__list--reverse" : ""}`}
-                  onScroll={onListScroll}
-                >
-                  {results.length === 0 && <div className="launcher__empty">{emptyText}</div>}
-                  {shownResults.map((item, i) => (
-                    <div
-                      key={item.key}
-                      className={`litem ${i === index ? "litem--active" : ""}`}
-                      onMouseMove={() => {
-                        if (i !== index) setIndex(i);
-                      }}
-                      onClick={() => activate(item)}
-                    >
-                      {item.icon ? (
-                        <AppIcon target={item.icon} fallback={item.glyph} size={36} lazy />
-                      ) : (
-                        <div
-                          className={`litem__tile ${item.dangerous ? "litem__tile--danger" : ""}`}
-                        >
-                          {item.symbol ? <Icon name={item.glyph} size={22} /> : item.glyph}
-                        </div>
-                      )}
-                      <div className="litem__text">
-                        <span className="litem__name">{item.name}</span>
-                        {(item.hint || armed === item.key) && (
-                          <span
-                            className={`litem__hint ${armed === item.key ? "litem__hint--armed" : ""}`}
-                          >
-                            {armed === item.key ? "Press Enter again to confirm" : item.hint}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="lsearchbar" onPointerDown={activateLauncher}>
-                <button
-                  type="button"
-                  className={`lsearch__mode ${mode === "actions" ? "lsearch__mode--actions" : ""}`}
-                  title={mode === "actions" ? "Back to application list" : "System actions (>)"}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    setMode((m) => (m === "apps" ? "actions" : "apps"));
-                    setIndex(0);
-                    inputRef.current?.focus();
-                  }}
-                >
-                  {mode === "actions" ? (
-                    <Icon name="chevron_right" size={22} />
-                  ) : (
-                    <svg
-                      width="20"
-                      height="20"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                    >
-                      <circle cx="11" cy="11" r="7" />
-                      <line x1="20" y1="20" x2="16.2" y2="16.2" />
-                    </svg>
-                  )}
-                </button>
-                <input
-                  ref={inputRef}
-                  className="lsearch"
-                  placeholder={
-                    mode === "actions"
-                      ? "Search system actions…"
-                      : cfg?.search_placeholder || "Search apps…  (> system actions)"
-                  }
-                  value={query}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    if (v.startsWith(">")) {
-                      setMode((m) => (m === "apps" ? "actions" : "apps"));
-                      setQuery(v.slice(1));
-                    } else {
-                      setQuery(v);
-                    }
-                    setIndex(0);
-                  }}
-                  onKeyDown={onKeyDown}
-                  spellCheck={false}
-                />
-              </div>
+              {resultList}
+              {searchBar}
             </>
           )}
             </div>

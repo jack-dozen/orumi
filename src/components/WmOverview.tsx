@@ -26,6 +26,8 @@ type OverviewWorkspace = {
   height: number;
   view_y: number;
   view_h: number;
+  space_h?: number;
+  space_count?: number;
   focused: number;
   items: OverviewItem[];
 };
@@ -712,7 +714,9 @@ export default function WmOverview() {
             {curWs
               ? curWs.items.length === 0
                 ? "Empty"
-                : `${curWs.items.length} ${curWs.items.length === 1 ? "window" : "windows"}`
+                : curWs.space_count && curWs.space_count > 1
+                  ? `${curWs.items.length} ${curWs.items.length === 1 ? "window" : "windows"} · ${curWs.space_count} spaces`
+                  : `${curWs.items.length} ${curWs.items.length === 1 ? "window" : "windows"}`
               : ""}
           </span>
         </div>
@@ -744,6 +748,19 @@ export default function WmOverview() {
                     }}
                   />
                 )}
+
+                {curWs &&
+                  curWs.space_h &&
+                  curWs.space_h > 0 &&
+                  curWs.space_count &&
+                  curWs.space_count > 1 &&
+                  Array.from({ length: curWs.space_count - 1 }, (_, i) => (
+                    <div
+                      key={`sp-${i + 1}`}
+                      className="wmov__space-sep"
+                      style={{ top: (i + 1) * curWs.space_h! * scale }}
+                    />
+                  ))}
 
                 {curWs?.items.map((item) => {
                   const thumbPath = thumbs[item.hwnd] ?? item.thumb;

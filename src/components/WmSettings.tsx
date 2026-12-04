@@ -19,6 +19,7 @@ type WmConfigData = {
   height_step: number;
   mouse_drag: boolean;
   remember_layout: boolean;
+  float_auto_minimize: boolean;
   snap_layouts: boolean;
   snap_assist: boolean;
   snap_trigger: number;
@@ -33,17 +34,27 @@ const activate = (enable: boolean) =>
   invoke("panel_activation", { label: getCurrentWindow().label, enable }).catch(() => {});
 
 const BIND_DEFS: { key: string; label: string; def: string }[] = [
-  { key: "overview", label: "Overview", def: "win+tab, win+alt+space" },
+  { key: "overview", label: "Overview", def: "win+tab" },
   { key: "cheatsheet", label: "Cheatsheet", def: "win+/" },
+  { key: "pick", label: "Pick & drop window", def: "win+alt+space" },
+  { key: "slot_select", label: "Replace slot (steal)", def: "win+alt+tab" },
+  { key: "slot_fill", label: "Fill empty slot", def: "win+alt+shift+tab" },
+  { key: "space_select", label: "Select entire Space", def: "win+alt+a" },
+  { key: "snap_menu", label: "Snap layouts menu", def: "win+z" },
   { key: "close", label: "Close window", def: "win+q" },
   { key: "minimize", label: "Minimize", def: "win+m" },
   { key: "float", label: "Float / tile", def: "win+alt+f" },
+  { key: "sticky", label: "Sticky overlay", def: "win+alt+s" },
   { key: "inspect", label: "Window inspector", def: "win+alt+i" },
   { key: "maximize", label: "Full width & height", def: "win+enter" },
   { key: "snap_left", label: "Move left column", def: "win+left" },
   { key: "snap_right", label: "Move right column", def: "win+right" },
   { key: "snap_up", label: "Height grow", def: "win+up" },
   { key: "snap_down", label: "Height shrink", def: "win+down" },
+  { key: "join_left", label: "Join left", def: "win+alt+shift+left" },
+  { key: "join_right", label: "Join right", def: "win+alt+shift+right" },
+  { key: "join_up", label: "Join up", def: "win+alt+shift+up" },
+  { key: "join_down", label: "Join down", def: "win+alt+shift+down" },
   { key: "split_left", label: "Split left", def: "win+[" },
   { key: "split_right", label: "Split right", def: "win+]" },
   { key: "split_reset", label: "Reset split 50/50", def: "win+\\" },
@@ -452,6 +463,25 @@ export default function WmSettings() {
               type="button"
               className={!cfg.remember_layout ? "segmented__on" : ""}
               onClick={() => patch({ remember_layout: false })}
+            >
+              Off
+            </button>
+          </div>
+        </Row>
+
+        <Row label="Auto-minimize floats">
+          <div className="segmented segmented--small">
+            <button
+              type="button"
+              className={cfg.float_auto_minimize ? "segmented__on" : ""}
+              onClick={() => patch({ float_auto_minimize: true })}
+            >
+              On
+            </button>
+            <button
+              type="button"
+              className={!cfg.float_auto_minimize ? "segmented__on" : ""}
+              onClick={() => patch({ float_auto_minimize: false })}
             >
               Off
             </button>

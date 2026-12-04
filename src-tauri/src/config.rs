@@ -29,7 +29,7 @@ impl Default for Hotkeys {
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 #[serde(default)]
 pub struct ColorSlot {
-    /// "auto" (from the wallpaper) or "custom".
+    /// "auto" (from the wallpaper), "windows" (follow Windows theme/accent), or "custom".
     pub mode: String,
     /// Color used when mode = "custom", in #rrggbb format.
     pub value: String,
@@ -122,10 +122,20 @@ pub struct Config {
     /// "builtin" (launcher picker) or "external" (run the command below).
     pub wallpaper_switcher: String,
     pub wallpaper_command: String,
+    /// Play a GPU shader transition animation on the desktop layer when changing wallpaper.
+    pub wallpaper_transition: bool,
+    /// "auto" (Outline if mask exists, else Contagion), "contagion", or "outline".
+    pub wallpaper_transition_mode: String,
+    /// Duration of the wallpaper transition animation in milliseconds (400-5000, default 1800).
+    pub wallpaper_transition_ms: u32,
     /// Most recently applied wallpaper from this app. Set by the backend only.
     pub last_wallpaper: String,
     /// true = replace Alt+Tab with the custom switcher; false = use the Windows default.
     pub alt_tab: bool,
+    /// true = intercept Precision Touchpad 3/4-finger gestures via Raw Input HID.
+    pub touchpad_gestures: bool,
+    /// "activities" or "overview": what a 3-finger swipe up opens.
+    pub touchpad_swipe_up: String,
     /// true = auto-hide the Windows taskbar while edgeshell runs (restored on exit).
     pub taskbar_autohide: bool,
     /// true = hide the Windows taskbar completely (takes precedence over `taskbar_autohide`).
@@ -156,6 +166,10 @@ pub struct Config {
     pub notifications_suppress_native: bool,
     /// "activities" or "launcher": what pressing the Win key by itself opens.
     pub win_key_action: String,
+    /// Two-layer WM UI routing: "orumi" (ORUMI renders), "wm" (fallback to vscroll-wm native UI), "off" (disabled + shortcut hook released).
+    pub wm_overview_ui: String,
+    pub wm_cheatsheet_ui: String,
+    pub wm_osd_ui: String,
     pub panels: PanelsConfig,
     pub hotkeys: Hotkeys,
 }
@@ -170,8 +184,13 @@ impl Default for Config {
             wallpaper_dir: String::new(),
             wallpaper_switcher: "builtin".into(),
             wallpaper_command: String::new(),
+            wallpaper_transition: true,
+            wallpaper_transition_mode: "auto".into(),
+            wallpaper_transition_ms: 1800,
             last_wallpaper: String::new(),
             alt_tab: true,
+            touchpad_gestures: true,
+            touchpad_swipe_up: "activities".into(),
             taskbar_autohide: true,
             taskbar_hidden: false,
             bar_app_style: "icons".into(),
@@ -187,6 +206,9 @@ impl Default for Config {
             notifications_popup: true,
             notifications_suppress_native: true,
             win_key_action: "activities".into(),
+            wm_overview_ui: "orumi".into(),
+            wm_cheatsheet_ui: "orumi".into(),
+            wm_osd_ui: "orumi".into(),
             panels: PanelsConfig::default(),
             hotkeys: Hotkeys::default(),
         }
@@ -218,7 +240,7 @@ fn is_hex_color(s: &str) -> bool {
 }
 
 fn sanitize_slot(s: &mut ColorSlot, default: &ColorSlot) {
-    if s.mode != "custom" {
+    if !matches!(s.mode.as_str(), "auto" | "windows" | "custom") {
         s.mode = "auto".into();
     }
     if is_hex_color(&s.value) {
@@ -293,9 +315,26 @@ fn sanitize(mut c: Config) -> Config {
     if c.wallpaper_switcher != "external" {
         c.wallpaper_switcher = "builtin".into();
     }
+    if !matches!(c.wallpaper_transition_mode.as_str(), "auto" | "contagion" | "outline") {
+        c.wallpaper_transition_mode = "auto".into();
+    }
+    c.wallpaper_transition_ms = c.wallpaper_transition_ms.clamp(400, 5000);
     if c.win_key_action != "launcher" {
         c.win_key_action = "activities".into();
     }
+    if c.touchpad_swipe_up != "overview" {
+        c.touchpad_swipe_up = "activities".into();
+    }
+    if !matches!(c.wm_overview_ui.as_str(), "orumi" | "wm" | "off") {
+        c.wm_overview_ui = "orumi".into();
+    }
+    if !matches!(c.wm_cheatsheet_ui.as_str(), "orumi" | "wm" | "off") {
+        c.wm_cheatsheet_ui = "orumi".into();
+    }
+    if !matches!(c.wm_osd_ui.as_str(), "orumi" | "wm" | "off") {
+        c.wm_osd_ui = "orumi".into();
+    }
+    c.panels.overview = c.wm_overview_ui == "orumi";
     sanitize_slot(&mut c.colors.bg0, &d.colors.bg0);
     sanitize_slot(&mut c.colors.bg1, &d.colors.bg1);
     sanitize_slot(&mut c.colors.fg, &d.colors.fg);
@@ -577,6 +616,7 @@ pub fn set_config(
     *state.0.lock().map_err(|e| e.to_string())? = new.clone();
 
     crate::altswitch::set_enabled(new.alt_tab && new.panels.switcher);
+    crate::touchpad::set_config(new.touchpad_gestures, &new.touchpad_swipe_up);
     sync_win_key(&new);
     if new.alt_tab != old.alt_tab
         || new.panels.switcher != old.panels.switcher
@@ -608,6 +648,15 @@ pub fn set_config(
             crate::activities::dismiss(&app);
         }
         crate::apply_layout(&app);
+    }
+    if new.wm_overview_ui != old.wm_overview_ui
+        || new.wm_cheatsheet_ui != old.wm_cheatsheet_ui
+        || new.wm_osd_ui != old.wm_osd_ui
+    {
+        if new.wm_cheatsheet_ui != "orumi" && crate::edge::launcher_is_cheatsheet() {
+            app.state::<Panels>().set("launcher", false);
+        }
+        crate::wm_ipc::sync_ui_modes(&app);
     }
     if new.taskbar_autohide != old.taskbar_autohide || new.taskbar_hidden != old.taskbar_hidden {
         crate::taskbar::apply(&app, new.taskbar_autohide, new.taskbar_hidden);
