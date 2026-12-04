@@ -1030,8 +1030,8 @@ fn layout(spec: &PanelSpec, m: Metrics) -> (Rect, Rect) {
     };
     // In screen-border mode, full-span panels (bar & overview) start at the true screen edge so
     // their total thickness stays identical to non-border mode, and include extra inner depth for
-    // their 24px concave corner fillets.
-    let span_extra = if full_span && b > 0.0 {
+    // their 24px concave corner fillets. Overview always spans full height with 24px fillets.
+    let span_extra = if (full_span && b > 0.0) || spec.label == "overview" {
         BORDER_RADIUS_DIP * u
     } else {
         0.0
@@ -1423,8 +1423,8 @@ fn panel_hit_rect(label: &str, mut win: Rect, scale: f64) -> Rect {
         0.0
     };
 
-    if matches!(label, "bar" | "overview") && b > 0.0 {
-        // Full-span bar & overview in border mode: window already starts at the true screen edge;
+    if (matches!(label, "bar" | "overview") && b > 0.0) || label == "overview" {
+        // Full-span bar (in border mode) & overview (always): window already starts at the true screen edge;
         // exclude the inner concave fillet overhang and extend perpendicular ends across the border.
         let fillet = BORDER_RADIUS_DIP * u;
         match effective_edge(label, Edge::Left) {
@@ -1455,7 +1455,7 @@ fn panel_hit_rect(label: &str, mut win: Rect, scale: f64) -> Rect {
         return win;
     }
 
-    if matches!(label, "bar" | "overview") {
+    if label == "bar" {
         let inset = BAR_INSET_DIP * u;
         if matches!(effective_edge(label, Edge::Left), Edge::Top | Edge::Bottom) {
             win.x += inset;

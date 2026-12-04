@@ -3930,21 +3930,21 @@ button.vb__icon:hover {
   line-height: 1.35;
 }
 
-/* --- Left-edge Workspace Overview drawer --- */
+/* --- Left-edge Workspace Overview drawer (always full-span edge-to-edge with 24px concave ears) --- */
 .wmov {
   position: absolute;
-  top: 16px;
-  bottom: 16px;
+  top: 0;
+  bottom: 0;
   left: 0;
-  right: 0;
+  right: var(--border-radius, 24px);
   box-sizing: border-box;
   background: var(--surface);
   color: var(--on-surface);
-  border-radius: 0 28px 28px 0;
+  border-radius: 0;
   overflow: visible;
   user-select: none;
   opacity: 0;
-  transform: translateX(-100%);
+  transform: translateX(calc(-100% - var(--border-radius, 24px)));
   transition:
     transform 320ms var(--morph-ease),
     clip-path 340ms var(--morph-ease),
@@ -3966,28 +3966,47 @@ button.vb__icon:hover {
 .wmov::after {
   content: "";
   position: absolute;
-  left: 0;
-  width: 15px;
-  height: 15px;
+  left: 100%;
+  right: auto;
+  width: var(--border-radius, 24px);
+  height: var(--border-radius, 24px);
   background: var(--surface);
   pointer-events: none;
 }
 
 .wmov::before {
-  bottom: 100%;
-  -webkit-mask-image: radial-gradient(circle at 100% 0, transparent 14.2px, #000 14.8px);
-  mask-image: radial-gradient(circle at 100% 0, transparent 14.2px, #000 14.8px);
+  top: 0;
+  bottom: auto;
+  -webkit-mask-image: radial-gradient(
+    circle at 100% 100%,
+    transparent calc(var(--border-radius, 24px) - 0.8px),
+    #000 var(--border-radius, 24px)
+  );
+  mask-image: radial-gradient(
+    circle at 100% 100%,
+    transparent calc(var(--border-radius, 24px) - 0.8px),
+    #000 var(--border-radius, 24px)
+  );
 }
 
 .wmov::after {
-  top: 100%;
-  -webkit-mask-image: radial-gradient(circle at 100% 100%, transparent 14.2px, #000 14.8px);
-  mask-image: radial-gradient(circle at 100% 100%, transparent 14.2px, #000 14.8px);
+  top: auto;
+  bottom: 0;
+  -webkit-mask-image: radial-gradient(
+    circle at 100% 0,
+    transparent calc(var(--border-radius, 24px) - 0.8px),
+    #000 var(--border-radius, 24px)
+  );
+  mask-image: radial-gradient(
+    circle at 100% 0,
+    transparent calc(var(--border-radius, 24px) - 0.8px),
+    #000 var(--border-radius, 24px)
+  );
 }
 
 .wmov--from-bar {
   transform: translateX(0);
-  clip-path: inset(-16px calc(100% - 64px) -16px 0);
+  clip-path: inset(0 calc(100% - 64px) 0 0);
 }
 
 .wmov--visible {
@@ -3996,7 +4015,7 @@ button.vb__icon:hover {
 }
 
 .wmov--from-bar.wmov--visible {
-  clip-path: inset(-16px 0 -16px 0);
+  clip-path: inset(0 calc(-1 * var(--border-radius, 24px)) 0 0);
 }
 
 .wmov__rail {
@@ -4670,8 +4689,8 @@ button.vb__icon:hover {
 [data-mica="on"]:not([data-style="fluent"]) .swpanel::after,
 [data-mica="on"]:not([data-style="fluent"]) .bar::before,
 [data-mica="on"]:not([data-style="fluent"]) .bar::after,
-[data-mica="on"]:not([data-style="fluent"]) .wmov::before,
-[data-mica="on"]:not([data-style="fluent"]) .wmov::after,
+[data-mica="on"] .wmov::before,
+[data-mica="on"] .wmov::after,
 [data-mica="on"]:not([data-style="fluent"]) .overlay::before,
 [data-mica="on"]:not([data-style="fluent"]) .overlay::after,
 [data-mica="on"]:not([data-style="fluent"]) .pvcard::before,
@@ -4717,7 +4736,6 @@ button.vb__icon:hover {
 }
 
 [data-mica="on"]:not([data-style="fluent"]) .bar::before,
-[data-mica="on"]:not([data-style="fluent"]) .wmov::before,
 [data-mica="on"]:not([data-style="fluent"]) .pvcard::before {
   background-position:
     0 0,
@@ -4726,12 +4744,25 @@ button.vb__icon:hover {
 }
 
 [data-mica="on"]:not([data-style="fluent"]) .bar::after,
-[data-mica="on"]:not([data-style="fluent"]) .wmov::after,
 [data-mica="on"]:not([data-style="fluent"]) .pvcard::after {
   background-position:
     0 0,
     calc(-1 * (var(--mica-win-x, 0px) + var(--mica-el-x, 0px)))
       calc(-1 * (var(--mica-win-y, 0px) + var(--mica-el-y, 0px) + var(--mica-el-h, 0px)));
+}
+
+[data-mica="on"] .wmov::before {
+  background-position:
+    0 0,
+    calc(-1 * (var(--mica-win-x, 0px) + var(--mica-el-x, 0px) + var(--mica-el-w, 0px)))
+      calc(-1 * (var(--mica-win-y, 0px) + var(--mica-el-y, 0px)));
+}
+
+[data-mica="on"] .wmov::after {
+  background-position:
+    0 0,
+    calc(-1 * (var(--mica-win-x, 0px) + var(--mica-el-x, 0px) + var(--mica-el-w, 0px)))
+      calc(-1 * (var(--mica-win-y, 0px) + var(--mica-el-y, 0px) + var(--mica-el-h, 0px) - var(--border-radius, 24px)));
 }
 
 [data-mica="on"]:not([data-style="fluent"]) .overlay::before {
@@ -4771,8 +4802,6 @@ button.vb__icon:hover {
 [data-style="fluent"] .swpanel::after,
 [data-style="fluent"] .bar::before,
 [data-style="fluent"] .bar::after,
-[data-style="fluent"] .wmov::before,
-[data-style="fluent"] .wmov::after,
 [data-style="fluent"] .overlay::before,
 [data-style="fluent"] .overlay::after,
 [data-style="fluent"] .pvcard::before,
@@ -4812,20 +4841,6 @@ button.vb__icon:hover {
 }
 
 [data-style="fluent"] .pvcard--visible {
-  clip-path: inset(0 0 0 0 round 0 12px 12px 0);
-}
-
-[data-style="fluent"] .wmov {
-  border-radius: 0 12px 12px 0;
-  border-right: 1px solid var(--fluent-stroke);
-  box-shadow: var(--fluent-highlight);
-}
-
-[data-style="fluent"] .wmov--from-bar {
-  clip-path: inset(0 calc(100% - 64px) 0 0 round 0 12px 12px 0);
-}
-
-[data-style="fluent"] .wmov--from-bar.wmov--visible {
   clip-path: inset(0 0 0 0 round 0 12px 12px 0);
 }
 
@@ -5947,95 +5962,4 @@ button.vb__icon:hover {
     0 0,
     calc(-1 * (var(--mica-win-x, 0px) + var(--mica-el-x, 0px) + var(--mica-el-w, 0px) - var(--border-radius, 24px)))
       calc(-1 * (var(--mica-win-y, 0px) + var(--mica-el-y, 0px) - var(--border-radius, 24px)));
-}
-
-/* Full-span Workspace Overview drawer seamlessly merged with the screen border */
-[data-border="on"] .wmov {
-  top: 0;
-  bottom: 0;
-  left: 0;
-  right: var(--border-radius, 24px);
-  border-radius: 0;
-  border: none;
-  box-shadow: none;
-  transform: translateX(calc(-100% - var(--border-radius, 24px)));
-}
-
-[data-border="on"] .wmov--from-bar {
-  transform: translateX(0);
-  clip-path: inset(0 calc(100% - 64px) 0 0);
-}
-
-[data-border="on"] .wmov--visible {
-  transform: translateX(0);
-}
-
-[data-border="on"] .wmov--from-bar.wmov--visible {
-  clip-path: inset(0 calc(-1 * var(--border-radius, 24px)) 0 0);
-}
-
-[data-border="on"] .wmov::before,
-[data-border="on"] .wmov::after {
-  display: block;
-  width: var(--border-radius, 24px);
-  height: var(--border-radius, 24px);
-  left: 100%;
-  right: auto;
-  background: var(--surface);
-}
-
-[data-border="on"] .wmov::before {
-  top: 0;
-  bottom: auto;
-  -webkit-mask-image: radial-gradient(
-    circle at 100% 100%,
-    transparent calc(var(--border-radius, 24px) - 0.8px),
-    #000 var(--border-radius, 24px)
-  );
-  mask-image: radial-gradient(
-    circle at 100% 100%,
-    transparent calc(var(--border-radius, 24px) - 0.8px),
-    #000 var(--border-radius, 24px)
-  );
-}
-
-[data-border="on"] .wmov::after {
-  top: auto;
-  bottom: 0;
-  -webkit-mask-image: radial-gradient(
-    circle at 100% 0,
-    transparent calc(var(--border-radius, 24px) - 0.8px),
-    #000 var(--border-radius, 24px)
-  );
-  mask-image: radial-gradient(
-    circle at 100% 0,
-    transparent calc(var(--border-radius, 24px) - 0.8px),
-    #000 var(--border-radius, 24px)
-  );
-}
-
-[data-mica="on"][data-border="on"] .wmov::before,
-[data-mica="on"][data-border="on"] .wmov::after {
-  background-color: var(--mica-surface);
-  background-image:
-    linear-gradient(var(--mica-tint), var(--mica-tint)),
-    var(--mica-image, none);
-  background-size:
-    100% 100%,
-    var(--mica-screen-w, 100vw) var(--mica-screen-h, 100vh);
-  background-repeat: no-repeat;
-}
-
-[data-mica="on"][data-border="on"] .wmov::before {
-  background-position:
-    0 0,
-    calc(-1 * (var(--mica-win-x, 0px) + var(--mica-el-x, 0px) + var(--mica-el-w, 0px)))
-      calc(-1 * (var(--mica-win-y, 0px) + var(--mica-el-y, 0px)));
-}
-
-[data-mica="on"][data-border="on"] .wmov::after {
-  background-position:
-    0 0,
-    calc(-1 * (var(--mica-win-x, 0px) + var(--mica-el-x, 0px) + var(--mica-el-w, 0px)))
-      calc(-1 * (var(--mica-win-y, 0px) + var(--mica-el-y, 0px) + var(--mica-el-h, 0px) - var(--border-radius, 24px)));
 }
