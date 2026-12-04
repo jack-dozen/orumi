@@ -18,7 +18,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::bindings::{self, ALT, CTRL, SHIFT, WIN};
 use crate::consts::{
-    DIRS, HOTKEY_OVERVIEW, HOTKEY_PICK, HOTKEY_QUIT, HOTKEY_SLOT_FILL, HOTKEY_SLOT_SELECT,
+    DIRS, HOTKEY_CHEATSHEET, HOTKEY_OVERVIEW, HOTKEY_PICK, HOTKEY_QUIT, HOTKEY_SLOT_FILL,
+    HOTKEY_SLOT_SELECT,
     HOTKEY_SNAP_MENU, HOTKEY_WS_GO, HOTKEY_WS_NEXT, HOTKEY_WS_PREV, WM_ACTION, WM_CANCEL_START,
     WM_JOIN_CANCEL, WM_JOIN_COMMIT, WM_MASK_ALT, WM_PICK_ACCEPT, WM_PICK_CANCEL, WM_PICK_MOVE,
     WM_REINSTALL_HOOK, WM_SEL_CANCEL, WM_SEL_COMMIT, WM_SEL_STEP, WM_SNAP_ASSIST_ACCEPT,
@@ -88,6 +89,24 @@ pub(crate) static OVERVIEW_VK: AtomicU16 = AtomicU16::new(0x09);
 
 /// Shortcut key currently held, to recognize repeated events (auto-repeat).
 pub(crate) static HELD_VK: AtomicU16 = AtomicU16::new(0);
+
+/// True while the overview shortcut hook is completely released (feature disabled in both ORUMI and WM).
+static OVERVIEW_DISABLED: AtomicBool = AtomicBool::new(false);
+/// True while the cheatsheet shortcut hook is completely released (feature disabled in both ORUMI and WM).
+static CHEATSHEET_DISABLED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn set_overview_disabled(off: bool) {
+    OVERVIEW_DISABLED.store(off, Ordering::Relaxed);
+}
+
+pub(crate) fn set_cheatsheet_disabled(off: bool) {
+    CHEATSHEET_DISABLED.store(off, Ordering::Relaxed);
+}
+
+fn is_action_disabled(id: i32) -> bool {
+    (id == HOTKEY_OVERVIEW && OVERVIEW_DISABLED.load(Ordering::Relaxed))
+        || (id == HOTKEY_CHEATSHEET && CHEATSHEET_DISABLED.load(Ordering::Relaxed))
+}
 
 /// Overview is open: tiling is disabled; Win+key only controls the overview.
 pub(crate) static OV_OPEN: AtomicBool = AtomicBool::new(false);
@@ -756,7 +775,9 @@ pub(crate) unsafe extern "system" fn kb_hook(code: i32, wparam: WPARAM, lparam: 
                     };
                 }
                 if let Some(id) = bound {
-                    return fire(vk, id, down, WIN | held);
+                    if !is_action_disabled(id) {
+                        return fire(vk, id, down, WIN | held);
+                    }
                 }
             } else {
                 // Shortcuts without Win (e.g. Alt+H or Ctrl+Alt+O): only when a modifier
@@ -765,7 +786,9 @@ pub(crate) unsafe extern "system" fn kb_hook(code: i32, wparam: WPARAM, lparam: 
                 let held = held_mods();
                 if held != 0 {
                     if let Some(id) = bindings::lookup_active(held, vk) {
-                        if !OV_OPEN.load(Ordering::Relaxed) || id == HOTKEY_OVERVIEW {
+                        if !is_action_disabled(id)
+                            && (!OV_OPEN.load(Ordering::Relaxed) || id == HOTKEY_OVERVIEW)
+                        {
                             return fire(vk, id, down, held);
                         }
                     }

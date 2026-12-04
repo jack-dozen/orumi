@@ -166,6 +166,10 @@ pub struct Config {
     pub notifications_suppress_native: bool,
     /// "activities" or "launcher": what pressing the Win key by itself opens.
     pub win_key_action: String,
+    /// Two-layer WM UI routing: "orumi" (ORUMI renders), "wm" (fallback to vscroll-wm native UI), "off" (disabled + shortcut hook released).
+    pub wm_overview_ui: String,
+    pub wm_cheatsheet_ui: String,
+    pub wm_osd_ui: String,
     pub panels: PanelsConfig,
     pub hotkeys: Hotkeys,
 }
@@ -202,6 +206,9 @@ impl Default for Config {
             notifications_popup: true,
             notifications_suppress_native: true,
             win_key_action: "activities".into(),
+            wm_overview_ui: "orumi".into(),
+            wm_cheatsheet_ui: "orumi".into(),
+            wm_osd_ui: "orumi".into(),
             panels: PanelsConfig::default(),
             hotkeys: Hotkeys::default(),
         }
@@ -318,6 +325,16 @@ fn sanitize(mut c: Config) -> Config {
     if c.touchpad_swipe_up != "overview" {
         c.touchpad_swipe_up = "activities".into();
     }
+    if !matches!(c.wm_overview_ui.as_str(), "orumi" | "wm" | "off") {
+        c.wm_overview_ui = "orumi".into();
+    }
+    if !matches!(c.wm_cheatsheet_ui.as_str(), "orumi" | "wm" | "off") {
+        c.wm_cheatsheet_ui = "orumi".into();
+    }
+    if !matches!(c.wm_osd_ui.as_str(), "orumi" | "wm" | "off") {
+        c.wm_osd_ui = "orumi".into();
+    }
+    c.panels.overview = c.wm_overview_ui == "orumi";
     sanitize_slot(&mut c.colors.bg0, &d.colors.bg0);
     sanitize_slot(&mut c.colors.bg1, &d.colors.bg1);
     sanitize_slot(&mut c.colors.fg, &d.colors.fg);
@@ -631,6 +648,15 @@ pub fn set_config(
             crate::activities::dismiss(&app);
         }
         crate::apply_layout(&app);
+    }
+    if new.wm_overview_ui != old.wm_overview_ui
+        || new.wm_cheatsheet_ui != old.wm_cheatsheet_ui
+        || new.wm_osd_ui != old.wm_osd_ui
+    {
+        if new.wm_cheatsheet_ui != "orumi" && crate::edge::launcher_is_cheatsheet() {
+            app.state::<Panels>().set("launcher", false);
+        }
+        crate::wm_ipc::sync_ui_modes(&app);
     }
     if new.taskbar_autohide != old.taskbar_autohide || new.taskbar_hidden != old.taskbar_hidden {
         crate::taskbar::apply(&app, new.taskbar_autohide, new.taskbar_hidden);

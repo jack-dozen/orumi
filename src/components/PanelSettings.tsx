@@ -5,6 +5,7 @@ import {
   type PanelEdge,
   type PanelPref,
   type PanelsConfig,
+  type WmUiMode,
 } from "../useConfig";
 
 type CustomPanelKey = "bar" | "notch" | "launcher" | "overlay";
@@ -133,6 +134,29 @@ export default function PanelSettings() {
     void commit({ ...panels, [key]: value });
   };
 
+  const setWmUi = async (
+    key: "wm_overview_ui" | "wm_cheatsheet_ui" | "wm_osd_ui",
+    mode: WmUiMode,
+  ) => {
+    try {
+      const nextPanels =
+        key === "wm_overview_ui" ? { ...panels, overview: mode === "orumi" } : panels;
+      const res = await saveConfig({ ...cfg, [key]: mode, panels: nextPanels });
+      setNote(res.warnings.length > 0 ? res.warnings.join(" ") : "");
+    } catch (e) {
+      setNote(String(e));
+    }
+  };
+
+  const WM_UI_MODES: [WmUiMode, string][] = [
+    ["orumi", "ORUMI"],
+    ["wm", "Native WM"],
+    ["off", "Off"],
+  ];
+  const wmOverviewMode: WmUiMode = cfg.wm_overview_ui ?? (panels.overview ? "orumi" : "off");
+  const wmCheatsheetMode: WmUiMode = cfg.wm_cheatsheet_ui ?? "orumi";
+  const wmOsdMode: WmUiMode = cfg.wm_osd_ui ?? "orumi";
+
   return (
     <div className="card appset pset">
       <div className="appset__col pset__main">
@@ -213,20 +237,50 @@ export default function PanelSettings() {
           <div className="srow__label">WM Overview</div>
           <div className="srow__ctl">
             <div className="segmented segmented--small">
-              <button
-                type="button"
-                className={panels.overview ? "segmented__on" : ""}
-                onClick={() => setFixed("overview", true)}
-              >
-                On
-              </button>
-              <button
-                type="button"
-                className={!panels.overview ? "segmented__on" : ""}
-                onClick={() => setFixed("overview", false)}
-              >
-                Off
-              </button>
+              {WM_UI_MODES.map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={wmOverviewMode === mode ? "segmented__on" : ""}
+                  onClick={() => void setWmUi("wm_overview_ui", mode)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="srow">
+          <div className="srow__label">WM Cheatsheet</div>
+          <div className="srow__ctl">
+            <div className="segmented segmented--small">
+              {WM_UI_MODES.map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={wmCheatsheetMode === mode ? "segmented__on" : ""}
+                  onClick={() => void setWmUi("wm_cheatsheet_ui", mode)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="srow">
+          <div className="srow__label">Workspace OSD</div>
+          <div className="srow__ctl">
+            <div className="segmented segmented--small">
+              {WM_UI_MODES.map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={wmOsdMode === mode ? "segmented__on" : ""}
+                  onClick={() => void setWmUi("wm_osd_ui", mode)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
         </div>

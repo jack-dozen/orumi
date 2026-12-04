@@ -289,6 +289,8 @@ pub unsafe fn set_suppressed(on: bool) {
         if hw != 0 {
             let _ = ShowWindow(HWND(hw as *mut _), SW_HIDE);
         }
+    } else if OSD_HWND.load(Ordering::Relaxed) == 0 {
+        let _ = init();
     }
 }
 

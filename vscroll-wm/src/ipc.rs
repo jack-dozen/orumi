@@ -38,6 +38,15 @@ use crate::consts::WM_IPC;
 use crate::winutil::{title, work_area};
 use crate::{cheatsheet, osd, overview, rules, tray};
 
+pub enum UiMode {
+    /// Native vscroll-wm Direct2D UI enabled; hotkey active.
+    Native,
+    /// Native UI suppressed (forwarded to ORUMI via IPC); hotkey active.
+    Forward,
+    /// Native UI suppressed and hotkey hook completely released.
+    Disabled,
+}
+
 pub enum Cmd {
     List {
         reply: SyncSender<String>,
@@ -72,14 +81,17 @@ pub enum Cmd {
         reply: SyncSender<String>,
     },
     SetCheatsheetUi {
-        enabled: bool,
+        mode: UiMode,
+        reply: SyncSender<String>,
+    },
+    Overview {
         reply: SyncSender<String>,
     },
     OverviewData {
         reply: SyncSender<String>,
     },
     SetOverviewUi {
-        enabled: bool,
+        mode: UiMode,
         reply: SyncSender<String>,
     },
     OverviewDrop {
@@ -351,13 +363,22 @@ fn parse_cmd(line: &str, reply: SyncSender<String>) -> Result<Cmd, String> {
         "cheatsheet" => Ok(Cmd::Cheatsheet { reply }),
         "cheatsheet_data" => Ok(Cmd::CheatsheetData { reply }),
         "cheatsheet_ui" => {
-            let enabled = parts.next().is_none_or(|s| s != "off" && s != "0" && s != "false");
-            Ok(Cmd::SetCheatsheetUi { enabled, reply })
+            let mode = match parts.next() {
+                Some("disabled" | "none") => UiMode::Disabled,
+                Some("off" | "0" | "false" | "orumi") => UiMode::Forward,
+                _ => UiMode::Native,
+            };
+            Ok(Cmd::SetCheatsheetUi { mode, reply })
         }
+        "overview" => Ok(Cmd::Overview { reply }),
         "overview_data" => Ok(Cmd::OverviewData { reply }),
         "overview_ui" => {
-            let enabled = parts.next().is_none_or(|s| s != "off" && s != "0" && s != "false");
-            Ok(Cmd::SetOverviewUi { enabled, reply })
+            let mode = match parts.next() {
+                Some("disabled" | "none") => UiMode::Disabled,
+                Some("off" | "0" | "false" | "orumi") => UiMode::Forward,
+                _ => UiMode::Native,
+            };
+            Ok(Cmd::SetOverviewUi { mode, reply })
         }
         "overview_drop" => {
             let src_hwnd: i64 = parts
@@ -706,16 +727,62 @@ pub(crate) unsafe fn handle(app: &mut App, cmd: Cmd) -> bool {
         Cmd::CheatsheetData { reply } => {
             let _ = reply.send(cheatsheet::groups_json(&app.cfg));
         }
-        Cmd::SetCheatsheetUi { enabled, reply } => {
-            cheatsheet::set_suppressed(!enabled);
+        Cmd::SetCheatsheetUi { mode, reply } => {
+            match mode {
+                UiMode::Native => {
+                    crate::hook::set_cheatsheet_disabled(false);
+                    cheatsheet::set_suppressed(false);
+                }
+                UiMode::Forward => {
+                    crate::hook::set_cheatsheet_disabled(false);
+                    cheatsheet::set_suppressed(true);
+                }
+                UiMode::Disabled => {
+                    crate::hook::set_cheatsheet_disabled(true);
+                    cheatsheet::set_suppressed(true);
+                }
+            }
+            let _ = reply.send("ok".to_string());
+        }
+        Cmd::Overview { reply } => {
+            app.on_hotkey(crate::consts::HOTKEY_OVERVIEW);
             let _ = reply.send("ok".to_string());
         }
         Cmd::OverviewData { reply } => {
             app.snap_reset(true);
             let _ = reply.send(overview_data_json(app));
         }
-        Cmd::SetOverviewUi { enabled, reply } => {
-            overview::set_suppressed(!enabled);
+        Cmd::SetOverviewUi { mode, reply } => {
+            use windows::Win32::UI::Input::KeyboardAndMouse::{
+                RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_SPACE,
+            };
+            match mode {
+                UiMode::Native => {
+                    crate::hook::set_overview_disabled(false);
+                    let _ = RegisterHotKey(
+                        None,
+                        crate::consts::HOTKEY_OVERVIEW,
+                        MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+                        VK_SPACE.0 as u32,
+                    );
+                    overview::set_suppressed(false);
+                }
+                UiMode::Forward => {
+                    crate::hook::set_overview_disabled(false);
+                    let _ = RegisterHotKey(
+                        None,
+                        crate::consts::HOTKEY_OVERVIEW,
+                        MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+                        VK_SPACE.0 as u32,
+                    );
+                    overview::set_suppressed(true);
+                }
+                UiMode::Disabled => {
+                    crate::hook::set_overview_disabled(true);
+                    let _ = UnregisterHotKey(None, crate::consts::HOTKEY_OVERVIEW);
+                    overview::set_suppressed(true);
+                }
+            }
             let _ = reply.send("ok".to_string());
         }
         Cmd::OverviewDrop {

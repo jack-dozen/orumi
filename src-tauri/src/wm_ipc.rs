@@ -165,15 +165,18 @@ fn apply_snapshot(app: Option<&AppHandle>, next: WmSnapshot) {
     if let Some(app) = app {
         let _ = app.emit("windows-changed", ());
         let _ = app.emit("workspaces-changed", ());
+        let (ov_mode, cs_mode, osd_mode) = read_ui_modes(app);
         if let Some(payload) = osd_payload {
-            crate::edge::notify_notch_popup_with(app, Duration::from_millis(1600), move |a| {
-                let _ = a.emit_to("notch", "workspace-osd", payload);
-            });
+            if osd_mode == "orumi" {
+                crate::edge::notify_notch_popup_with(app, Duration::from_millis(1600), move |a| {
+                    let _ = a.emit_to("notch", "workspace-osd", payload);
+                });
+            }
         }
-        if cheatsheet_toggled {
+        if cheatsheet_toggled && cs_mode == "orumi" {
             toggle_cheatsheet_ui(app);
         }
-        if overview_toggled {
+        if overview_toggled && ov_mode == "orumi" {
             toggle_overview_ui(app, "hotkey");
         }
     }
@@ -437,9 +440,7 @@ pub fn start(app: AppHandle) {
             while !SHUTDOWN.load(Ordering::Relaxed) {
                 match File::open(EVENT_PIPE) {
                     Ok(file) => {
-                        let _ = send_cmd("osd off");
-                        let _ = send_cmd("cheatsheet_ui off");
-                        let _ = send_cmd("overview_ui off");
+                        sync_ui_modes_now(&app);
                         sync_shell_relay(&app);
                         sync_outer_inset(&app);
                         let sync_app = app.clone();
@@ -524,9 +525,46 @@ pub fn toggle_overview_ui(app: &AppHandle, source: &str) {
     panels.set("overview", true);
 }
 
+fn read_ui_modes(app: &AppHandle) -> (String, String, String) {
+    let cfg = crate::config::current(app);
+    (cfg.wm_overview_ui, cfg.wm_cheatsheet_ui, cfg.wm_osd_ui)
+}
+
+fn sync_ui_modes_now(app: &AppHandle) {
+    let (ov, cs, osd) = read_ui_modes(app);
+    let ov_arg = match ov.as_str() {
+        "wm" => "wm",
+        "off" => "disabled",
+        _ => "orumi",
+    };
+    let cs_arg = match cs.as_str() {
+        "wm" => "wm",
+        "off" => "disabled",
+        _ => "orumi",
+    };
+    let osd_arg = if osd == "wm" { "on" } else { "off" };
+    let _ = send_cmd(&format!("overview_ui {ov_arg}"));
+    let _ = send_cmd(&format!("cheatsheet_ui {cs_arg}"));
+    let _ = send_cmd(&format!("osd {osd_arg}"));
+}
+
+pub fn sync_ui_modes(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || sync_ui_modes_now(&app));
+}
+
 #[tauri::command]
 pub fn wm_cheatsheet_toggle(app: AppHandle) {
-    toggle_cheatsheet_ui(&app);
+    let (_, cs, _) = read_ui_modes(&app);
+    match cs.as_str() {
+        "orumi" => toggle_cheatsheet_ui(&app),
+        "wm" => {
+            thread::spawn(|| {
+                let _ = send_cmd("cheatsheet");
+            });
+        }
+        _ => {}
+    }
 }
 
 #[tauri::command]
@@ -537,7 +575,16 @@ pub fn wm_cheatsheet_groups() -> Result<Vec<CheatsheetGroup>, String> {
 
 #[tauri::command]
 pub fn wm_overview_toggle(app: AppHandle, source: Option<String>) {
-    toggle_overview_ui(&app, source.as_deref().unwrap_or("bar"));
+    let (ov, _, _) = read_ui_modes(&app);
+    match ov.as_str() {
+        "orumi" => toggle_overview_ui(&app, source.as_deref().unwrap_or("bar")),
+        "wm" => {
+            thread::spawn(|| {
+                let _ = send_cmd("overview");
+            });
+        }
+        _ => {}
+    }
 }
 
 #[tauri::command]

@@ -2570,6 +2570,9 @@ pub unsafe fn set_suppressed(on: bool) {
     SUPPRESSED.store(on, Ordering::Relaxed);
     if on {
         hide();
+    } else if OV_HWND.load(Ordering::Relaxed) == 0 {
+        let tid = windows::Win32::System::Threading::GetCurrentThreadId();
+        let _ = init(tid);
     }
 }
 

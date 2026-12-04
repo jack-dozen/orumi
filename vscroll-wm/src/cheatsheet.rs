@@ -695,6 +695,8 @@ pub unsafe fn set_suppressed(on: bool) {
     SUPPRESSED.store(on, Ordering::Relaxed);
     if on && VISIBLE.load(Ordering::Relaxed) {
         close(false);
+    } else if !on && CS_HWND.load(Ordering::Relaxed) == 0 {
+        let _ = init();
     }
 }
 

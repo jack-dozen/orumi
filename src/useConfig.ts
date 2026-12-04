@@ -6,6 +6,8 @@ export type Hotkeys = { bar: string; notch: string; launcher: string };
 
 export type PanelEdge = "left" | "right" | "top" | "bottom";
 
+export type WmUiMode = "orumi" | "wm" | "off";
+
 export type PanelPref = {
   enabled: boolean;
   edge: PanelEdge;
@@ -62,6 +64,9 @@ export type Config = {
   notifications_popup: boolean;
   notifications_suppress_native: boolean;
   win_key_action: "activities" | "launcher";
+  wm_overview_ui: WmUiMode;
+  wm_cheatsheet_ui: WmUiMode;
+  wm_osd_ui: WmUiMode;
   panels: PanelsConfig;
   hotkeys: Hotkeys;
 };
