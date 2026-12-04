@@ -3713,6 +3713,10 @@ button.vb__icon:hover {
   gap: 10px;
 }
 
+.lsettings > .segmented {
+  align-self: center;
+}
+
 .lsettings__body {
   display: flex;
   flex-direction: column;
